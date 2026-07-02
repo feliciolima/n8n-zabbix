@@ -1,0 +1,593 @@
+{
+  "name": "Zabbix WhatsApp Bot - Zero Touch",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zabbix-whatsapp-bot",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook Evolution API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ====== CONFIGURAÇÕES GLOBAIS ======\nconst config = {\n  ZABBIX_URL: \"http://zabbix-frontend:8080/api_jsonrpc.php\",\n  ZABBIX_TOKEN: \"SEU_TOKEN_AQUI\"\n};\n// ===================================\n\nconst body = $input.all()[0].json.body || $input.all()[0].json;\n\n// Extrai dados da estrutura da Evolution API\nconst text = body.data?.message?.conversation || body.data?.message?.extendedTextMessage?.text || body.message?.conversation || \"\";\nconst remoteJid = body.data?.key?.remoteJid || body.key?.remoteJid || \"unknown\";\nconst raw_text = text.trim().toLowerCase();\n\n// Usa os próprios dados do Webhook para saber como responder!\nconst evo_url = body.server_url + \"/message/sendText/\" + body.instance;\nconst evo_apikey = body.apikey;\n\nlet command = null;\nif (raw_text.startsWith(\"/status bgp\")) command = \"bgp\";\nelse if (raw_text.startsWith(\"/status bng\")) command = \"bng\";\nelse if (raw_text.startsWith(\"/status cgnat\")) command = \"cgnat\";\nelse if (raw_text === \"/status\") command = \"all\";\n\nreturn {\n  config: config,\n  evo_url: evo_url,\n  evo_apikey: evo_apikey,\n  text: raw_text,\n  command: command,\n  remoteJid: remoteJid\n};"
+      },
+      "id": "code-initial",
+      "name": "Config & Parser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.command }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "if-command",
+      "name": "Is Command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Parser').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Parser').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "user.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ ({\"output\":[\"userid\"],\"selectUsrgrps\":[\"name\"],\"selectMedias\":[\"sendto\"]}) }}"
+            },
+            {
+              "name": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-user",
+      "name": "Zabbix API (Get Users)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        600,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const users = $input.all()[0].json.result || [];\nconst remoteJid = $('Config & Parser').first().json.remoteJid;\nlet user_group = null;\n\nfor (let user of users) {\n    if (user.medias) {\n        let found = user.medias.find(m => m.sendto === remoteJid);\n        if (found && user.usrgrps && user.usrgrps.length > 0) {\n            user_group = user.usrgrps[0].name;\n            break;\n        }\n    }\n}\n\nif (!user_group) throw new Error(\"Usuário com este WhatsApp não encontrado no Zabbix.\");\n\nreturn { user_group: user_group };"
+      },
+      "id": "find-group",
+      "name": "Find User Group",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Parser').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Parser').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "hostgroup.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ {\n  output: ['groupid', 'name'],\n  filter: {\n    name: [$json.user_group]\n  }\n} }}"
+            },
+            {
+              "name": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-hostgroup",
+      "name": "Zabbix API (Get HostGroup)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1000,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const groups = $input.all()[0].json.result || [];\nconst user_group = $('Find User Group').first().json.user_group;\n\n// Se existir Host Group com o mesmo nome do User Group, usa groupids.\n// Se não existir, continua sem groupid para evitar travar o bot.\n// Nesse caso o próximo node busca todos os hosts visíveis pelo token e o Resolve HostID filtra por BGP/BNG/CGNAT.\nconst group = groups.find(g => g.name === user_group) || groups[0] || null;\n\nreturn {\n  user_group,\n  groupid: group ? group.groupid : null,\n  group_found: !!group\n};"
+      },
+      "id": "resolve-groupid",
+      "name": "Resolve GroupID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Parser').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Parser').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "host.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ (() => {\n  const params = {\n    output: ['hostid', 'name'],\n    sortfield: 'name'\n  };\n\n  if ($json.groupid) {\n    params.groupids = $json.groupid;\n  }\n\n  return params;\n})() }}"
+            },
+            {
+              "name": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-host",
+      "name": "Zabbix API (Get Hosts)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1200,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const hosts = $input.all()[0].json.result || [];\nconst command = $('Config & Parser').first().json.command;\nconst keyword = (command || '').toUpperCase();\nconst user_group = $('Resolve GroupID').first().json.user_group;\nconst group_found = $('Resolve GroupID').first().json.group_found;\n\nconst aliases = {\n  BGP: ['BGP'],\n  BNG: ['BNG', 'BRAS', 'PPPOE'],\n  CGNAT: ['CGNAT', 'NAT']\n};\n\nconst terms = aliases[keyword] || [keyword];\nlet target = null;\n\nfor (const h of hosts) {\n  const name = (h.name || '').toUpperCase();\n  if (terms.some(t => name.includes(t))) {\n    target = h;\n    break;\n  }\n}\n\nif (!target && hosts.length === 1) {\n  target = hosts[0];\n}\n\nif (!target) {\n  throw new Error(\n    `Equipamento não encontrado para o serviço ${keyword}. ` +\n    `User Group: ${user_group}. ` +\n    `Host Group encontrado: ${group_found ? 'sim' : 'não'}. ` +\n    `Hosts retornados: ${hosts.map(h => h.name).join(', ') || 'nenhum'}`\n  );\n}\n\nreturn {\n  target_hostid: target.hostid,\n  target_hostname: target.name,\n  command,\n  remoteJid: $('Config & Parser').first().json.remoteJid\n};"
+      },
+      "id": "resolve-host",
+      "name": "Resolve HostID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.command }}",
+        "rules": {
+          "rules": [
+            {
+              "operation": "equals",
+              "value2": "bgp"
+            },
+            {
+              "operation": "equals",
+              "value2": "bng"
+            }
+          ]
+        }
+      },
+      "id": "switch-router",
+      "name": "Comandos Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Parser').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Parser').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "item.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ ({\"output\":[\"name\",\"lastvalue\",\"key_\"],\"hostids\":$json.target_hostid,\"search\":{\"key_\":[\"bgp.session.state\",\"bgp.session.rcvd\"]},\"searchByAny\":true}) }}"
+            },
+            {
+              "name": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-bgp-items",
+      "name": "Zabbix API (BGP Items)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1850,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all()[0].json.result || [];\nlet msg = \"🤖 *Status BGP*\\n\\n\";\n\nlet sessions = {};\nfor (let item of items) {\n    let match = item.key_.match(/\\[(.*?)\\]/);\n    if (!match) continue;\n    let peer = match[1];\n    if (!sessions[peer]) sessions[peer] = {};\n    if (item.key_.includes(\"state\")) sessions[peer].state = item.lastvalue;\n    if (item.key_.includes(\"rcvd\")) sessions[peer].rcvd = item.lastvalue;\n}\n\nlet count = 0;\nfor (let peer in sessions) {\n    count++;\n    let status = sessions[peer].state == \"1\" ? \"🟢 UP\" : \"🔴 DOWN\";\n    let routes = sessions[peer].rcvd || 0;\n    msg += `🌐 *Peer:* ${peer}\\nStatus: ${status}\\nRotas: ${routes}\\n\\n`;\n}\nif (count === 0) msg += \"Nenhuma sessão BGP encontrada.\\n\";\n\nreturn { text_to_send: msg, remoteJid: $('Config & Parser').first().json.remoteJid };"
+      },
+      "id": "format-bgp",
+      "name": "Format BGP Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Parser').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Parser').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "item.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ ({\"output\":[\"name\",\"lastvalue\",\"key_\"],\"hostids\":$json.target_hostid,\"search\":{\"key_\":[\"mikrotik.pppoe.total.connections\"]},\"searchByAny\":true}) }}"
+            },
+            {
+              "name": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-bng-items",
+      "name": "Zabbix API (BNG Items)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all()[0].json.result || [];\nlet pppoe = \"0\";\nfor (let item of items) {\n  if (item.key_.includes(\"pppoe.total\")) pppoe = item.lastvalue;\n}\nconst msg = `🤖 *Status BNG*\\n\\n👥 *Clientes PPPoE Online:* ${pppoe}\\n✅ Sistema operando normalmente.`;\nreturn { text_to_send: msg, remoteJid: $('Config & Parser').first().json.remoteJid };"
+      },
+      "id": "format-bng",
+      "name": "Format BNG Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Parser').first().json.evo_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Config & Parser').first().json.evo_apikey }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.remoteJid }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ $json.text_to_send }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-whatsapp",
+      "name": "Send to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2300,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Evolution API": {
+      "main": [
+        [
+          {
+            "node": "Config & Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config & Parser": {
+      "main": [
+        [
+          {
+            "node": "Is Command?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Command?": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API (Get Users)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (Get Users)": {
+      "main": [
+        [
+          {
+            "node": "Find User Group",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find User Group": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API (Get HostGroup)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (Get HostGroup)": {
+      "main": [
+        [
+          {
+            "node": "Resolve GroupID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve GroupID": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API (Get Hosts)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (Get Hosts)": {
+      "main": [
+        [
+          {
+            "node": "Resolve HostID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve HostID": {
+      "main": [
+        [
+          {
+            "node": "Comandos Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comandos Switch": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API (BGP Items)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Zabbix API (BNG Items)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (BGP Items)": {
+      "main": [
+        [
+          {
+            "node": "Format BGP Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (BNG Items)": {
+      "main": [
+        [
+          {
+            "node": "Format BNG Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format BGP Response": {
+      "main": [
+        [
+          {
+            "node": "Send to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format BNG Response": {
+      "main": [
+        [
+          {
+            "node": "Send to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

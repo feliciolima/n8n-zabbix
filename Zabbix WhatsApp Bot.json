@@ -1,0 +1,271 @@
+{
+  "name": "Zabbix WhatsApp Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zabbix-whatsapp-bot",
+        "options": {}
+      },
+      "id": "1548354d-11ac-4716-9fdb-d5f6cfef42a4",
+      "name": "Webhook Evolution API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        9328,
+        1872
+      ],
+      "webhookId": "bd7e3c23-6209-4d51-bad5-a3222cd30c5a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ====== CONFIGURAÇÕES GLOBAIS ======\nconst config = {\n  ZABBIX_URL: \"http://zabbix-frontend:8080/api_jsonrpc.php\",\n  ZABBIX_TOKEN: \"b16139baf310f7054479b25bd09da7cfbcda58760459927658195063a0de3353\"\n};\n\n// MAPEAMENTO DIRETO (ID DO GRUPO WPP -> HOST ID ZABBIX)\nconst mapping = {\n  \"120363427916246888@g.us\": {\n    \"nome\": \"WINSNET | NOC\", \"equipamento\": \"BGP-WINSNET\",\n    \"bgp\": \"10735\", \"bng\": \"10736\", \"cgnat\": \"10735\", \"consumo\": \"10735\"\n  },\n  \"120363411105221669@g.us\": {\n    \"nome\": \"Nobreak Telecom | NOC\", \"equipamento\": \"BGP-CGNAT-NOBREAK\",\n    \"bgp\": \"10733\", \"bng\": \"10734\", \"cgnat\": \"10733\", \"consumo\": \"10733\"\n  },\n  \"120363425392479438@g.us\": {\n    \"nome\": \"LGW Connect | NOC\", \"equipamento\": \"BORDA_CGNAT_BNG\",\n    \"bgp\": \"10707\", \"bng\": \"10707\", \"cgnat\": \"10707\", \"consumo\": \"10707\"\n  },\n  \"120363427434280787@g.us\": {\n    \"nome\": \"PixNet | NOC\", \"equipamento\": \"BORDA-CGNAT-BNG_PIXNET\",\n    \"bgp\": \"10706\", \"bng\": \"10706\", \"cgnat\": \"10706\", \"consumo\": \"10706\"\n  },\n  \"120363427032001476@g.us\": {\n    \"nome\": \"MMNET | NOC\", \"equipamento\": \"MMNET-BRD-CGNAT-BNG\",\n    \"bgp\": \"10732\", \"bng\": \"10732\", \"cgnat\": \"10732\", \"consumo\": \"10732\"\n  },\n  \"120363427684364284@g.us\": {\n    \"nome\": \"FLSolutions | NOC\", \"equipamento\": \"EU50G-FELICIO\",\n    \"bgp\": \"10716\", \"bng\": \"10716\", \"cgnat\": \"10716\", \"consumo\": \"10716\"\n  },\n  \"120363427542625899@g.us\": {\n    \"nome\": \"Nobre | NOC\", \"equipamento\": \"RB750-NOBRE\",\n    \"bgp\": \"10724\", \"bng\": \"10724\", \"cgnat\": \"10724\", \"consumo\": \"10724\"\n  }\n};\n// ===================================\n\nconst body = $input.all()[0].json.body || $input.all()[0].json;\nconst text = body.data?.message?.conversation || body.data?.message?.extendedTextMessage?.text || body.message?.conversation || \"\";\nconst remoteJid = body.data?.key?.remoteJid || body.key?.remoteJid || \"unknown\";\nconst messageKey = body.data?.key || body.key || null;\nconst messagePayload = body.data?.message || body.message || null;\n\nconst raw_text = text.trim().toLowerCase();\nconst evo_url = \"http://evolution-api:8080/message/sendText/\" + body.instance;\nconst evo_apikey = body.apikey;\n\nlet command = null;\nif (raw_text === \"/bgp\" || raw_text === \"/status bgp\") command = \"bgp\";\nelse if (raw_text === \"/bng\" || raw_text === \"/status bng\") command = \"bng\";\nelse if (raw_text === \"/cgnat\" || raw_text === \"/status cgnat\") command = \"cgnat\";\nelse if (raw_text === \"/consumo\" || raw_text === \"/status consumo\") command = \"consumo\";\nelse if (raw_text === \"/saude\" || raw_text === \"/status saude\") command = \"saude\";\nelse if (raw_text === \"/sfp\" || raw_text === \"/status sfp\") command = \"sfp\";\nelse if (raw_text === \"/ptp\" || raw_text === \"/status ptp\") command = \"ptp\";\nelse if (raw_text === \"/ping\" || raw_text === \"/status ping\") command = \"ping\";\nelse if (raw_text === \"/status\") command = \"all\";\n\nif (!command) return [];\n\nconst client_map = mapping[remoteJid];\nif (!client_map) throw new Error(\"Grupo do WhatsApp não está na lista de clientes.\");\n\nlet search_keys = [];\nlet hostids = [];\n\nif (command === \"bgp\" || command === \"all\") {\n    if (client_map.bgp) {\n        search_keys.push(\"bgp.session.state\", \"bgp.session.rcvd\");\n        hostids.push(client_map.bgp);\n    }\n}\nif (command === \"bng\" || command === \"all\") {\n    if (client_map.bng) {\n        search_keys.push(\"mikrotik.pppoe.total.connections\", \"pppoe.service.[\");\n        hostids.push(client_map.bng);\n    }\n}\nif (command === \"consumo\" || command === \"cgnat\" || command === \"all\") {\n    let hid = command === \"cgnat\" ? client_map.cgnat : client_map.consumo;\n    if (hid) {\n        search_keys.push(\"net.if.in[\", \"net.if.out[\");\n        hostids.push(hid);\n    }\n}\nif (command === \"saude\" || command === \"all\") {\n    if (client_map.bgp) hostids.push(client_map.bgp);\n    if (client_map.bng) hostids.push(client_map.bng);\n    search_keys.push(\"system.cpu.util[\", \"vm.memory.util[\", \"sensor.temp.value[\");\n}\nif (command === \"sfp\" || command === \"ptp\" || command === \"all\") {\n    if (client_map.bgp) hostids.push(client_map.bgp);\n    if (client_map.bng) hostids.push(client_map.bng);\n    search_keys.push(\"sfp.rx[\", \"sfp.tx[\", \"mimosa.radio.signal\", \"ubntStaSignal[\", \"signal\");\n}\nif (command === \"ping\" || command === \"all\") {\n    if (client_map.bgp) hostids.push(client_map.bgp);\n    search_keys.push(\"remote.ping.loss[\", \"remote.ping.rtt[\");\n}\n\nif (search_keys.length === 0) throw new Error(\"Nenhum serviço configurado encontrado para este comando.\");\n\nconst zabbix_params = {\n    \"output\": [\"itemid\", \"name\", \"lastvalue\", \"key_\", \"value_type\"],\n    \"selectHosts\": [\"name\"],\n    \"hostids\": [...new Set(hostids)],\n    \"search\": { \"key_\": search_keys },\n    \"searchByAny\": true\n};\n\nreturn {\n  config: config,\n  evo_url: evo_url,\n  evo_apikey: evo_apikey,\n  text: raw_text,\n  command: command,\n  remoteJid: remoteJid,\n  messageKey: messageKey,\n  messagePayload: messagePayload,\n  zabbix_params: zabbix_params,\n  nome_empresa: client_map.nome,\n  equipamento: client_map.equipamento\n};"
+      },
+      "id": "b32e57ae-d5e0-4b3e-b029-7c528d3cead1",
+      "name": "Config & Mapping",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9536,
+        1872
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Mapping').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Mapping').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "item.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ $json.zabbix_params }}"
+            },
+            {
+              "name": "id",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "78746c16-f3c7-4a41-899a-26166e3fc272",
+      "name": "Zabbix API (Get Items)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        9776,
+        1872
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Zabbix API (Get Items)').first().json.result || [];\nconst conf = $('Config & Mapping').first().json;\n\nconst historyRows = $input.all().flatMap((entry) => entry.json.result || []);\nconst targetTs = $('Prepare History 24h').first().json.target_ts || (Math.floor(Date.now() / 1000) - 86400);\nconst history24ByItemId = {};\n\nfor (const row of historyRows) {\n  if (!row.itemid || row.value === undefined || row.value === null) {\n    continue;\n  }\n\n  const current = history24ByItemId[row.itemid];\n  const rowDistance = Math.abs(Number(row.clock) - targetTs);\n  const currentDistance = current ? Math.abs(Number(current.clock) - targetTs) : Infinity;\n\n  if (!current || rowDistance < currentDistance) {\n    history24ByItemId[row.itemid] = row;\n  }\n}\n\nlet data = new Date();\nlet dataStr =\n  data.toLocaleDateString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\" }) +\n  \" \" +\n  data.toLocaleTimeString(\"pt-BR\", {\n    timeZone: \"America/Sao_Paulo\",\n    hour: \"2-digit\",\n    minute: \"2-digit\",\n  });\n\nlet msg = `*${conf.nome_empresa}*\\n\\n`;\nmsg += `*Atualizado:* \\`${dataStr}\\`\\n\\n`;\n\nlet initialMsgLength = msg.length;\n\nlet sessions = {};\nlet bngs = {};\nlet consumo_in = {};\nlet sfps = {};\nlet saude = {};\nlet pings = {};\n\nfunction ensureBng(hostName) {\n  const host = hostName || \"BNG\";\n  if (!bngs[host]) {\n    bngs[host] = {\n      total: null,\n      services: {},\n    };\n  }\n  return bngs[host];\n}\n\nfunction cleanPeerName(name) {\n  return String(name || \"\")\n    .replace(\"UPSTREAM-\", \"\")\n    .replace(\"Upstream-\", \"\")\n    .replace(\"upstream-\", \"\")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfor (let item of items) {\n  let hostName =\n    item.hosts && item.hosts.length > 0 ? item.hosts[0].name : \"\";\n\n  // PPPoE total por host\n  if (\n    item.key_.includes(\"pppoe.total\") ||\n    item.key_.includes(\"mikrotik.pppoe.total.connections\")\n  ) {\n    let bng = ensureBng(hostName);\n    bng.total = item.lastvalue;\n\n  // PPPoE por service/server\n  } else if (item.key_.startsWith(\"pppoe.service.\")) {\n    let bng = ensureBng(hostName);\n\n    let serviceName = item.name || item.key_;\n    let match = item.name.match(/PPPoEs ativos em (.*?) \\(/);\n\n    if (match) {\n      serviceName = match[1];\n    } else {\n      serviceName = serviceName\n        .replace(\"PPPoEs ativos em \", \"\")\n        .replace(\"PPPoE ativos em \", \"\")\n        .trim();\n    }\n\n    bng.services[serviceName] = item.lastvalue;\n\n  // Consumo\n  } else if (\n    item.name.includes(\"UPSTREAM\") &&\n    item.key_.startsWith(\"net.if.in[\")\n  ) {\n    let match = item.name.match(/UPSTREAM-([A-Za-z0-9_.-]+)/);\n\n    if (match) {\n      let peerName = match[1];\n      let pName = peerName.toUpperCase();\n\n      if (!pName.includes(\"V6\") && !pName.includes(\"CGNAT\")) {\n        const currentGbps = Number(item.lastvalue) / 1000000000;\n        const historyRow = history24ByItemId[item.itemid];\n        const historyGbps = historyRow ? Number(historyRow.value) / 1000000000 : null;\n\n        consumo_in[peerName] = {\n          currentGbps,\n          historyGbps,\n        };\n      }\n    }\n\n  // CPU\n  } else if (item.key_.startsWith(\"system.cpu.util[\")) {\n    if (!saude[hostName]) {\n      saude[hostName] = { cpu: [], mem: null, temp: [] };\n    }\n\n    saude[hostName].cpu.push(Number(item.lastvalue));\n\n  // RAM\n  } else if (item.key_.startsWith(\"vm.memory.util[\")) {\n    if (!saude[hostName]) {\n      saude[hostName] = { cpu: [], mem: null, temp: [] };\n    }\n\n    saude[hostName].mem = Number(item.lastvalue);\n\n  // Temperatura\n  } else if (item.key_.startsWith(\"sensor.temp.value[\")) {\n    if (!saude[hostName]) {\n      saude[hostName] = { cpu: [], mem: null, temp: [] };\n    }\n\n    saude[hostName].temp.push(Number(item.lastvalue));\n\n  // SFP RX/TX\n  } else if (\n    item.key_.startsWith(\"sfp.rx[\") ||\n    item.key_.startsWith(\"sfp.tx[\")\n  ) {\n    let match = item.key_.match(/\\[(.*?)\\]/);\n\n    if (match) {\n      let portId = match[1];\n      let key = portId + \"_\" + hostName;\n\n      if (!sfps[key]) {\n        sfps[key] = {\n          port: portId,\n          host: hostName,\n          alias: \"\",\n        };\n      }\n\n      if (item.key_.startsWith(\"sfp.rx[\")) {\n        sfps[key].rx = item.lastvalue;\n      }\n\n      if (item.key_.startsWith(\"sfp.tx[\")) {\n        sfps[key].tx = item.lastvalue;\n      }\n\n      let aliasMatch = item.name.match(/\\(([^)]+)\\)/);\n\n      if (aliasMatch) {\n        sfps[key].alias = aliasMatch[1];\n      }\n    }\n\n  // PTP / Sinal\n  } else if (\n    item.key_.includes(\"mimosa.radio.signal\") ||\n    item.key_.startsWith(\"ubntStaSignal[\") ||\n    item.name.includes(\"Sinal\")\n  ) {\n    if (!sfps[\"PTP\"]) {\n      sfps[\"PTP\"] = {};\n    }\n\n    sfps[\"PTP\"][item.name] = item.lastvalue;\n\n  // Ping / Latência\n  } else if (item.key_.startsWith(\"remote.ping.\")) {\n    let match = item.key_.match(/\\[(.*?)\\]/);\n\n    if (match) {\n      let peerName = item.name\n        .replace(\" - Loss\", \"\")\n        .replace(\" - RTT\", \"\")\n        .replace(\"Loss\", \"\")\n        .replace(\"RTT\", \"\")\n        .trim();\n\n      let nUpper = peerName.toUpperCase();\n\n      let is_upstream =\n        nUpper.includes(\"UPSTREAM\") ||\n        nUpper.includes(\"BGP\") ||\n        nUpper.includes(\"TRANSITO\") ||\n        nUpper.includes(\"TRÂNSITO\") ||\n        nUpper.includes(\"NORTH\") ||\n        nUpper.includes(\"CENTURY\") ||\n        nUpper.includes(\"ALGAR\") ||\n        nUpper.includes(\"VOGEL\") ||\n        nUpper.includes(\"HOSTFIBER\") ||\n        nUpper.includes(\"IX\");\n\n      let key = peerName + \"_\" + hostName;\n\n      if (!pings[key]) {\n        pings[key] = {\n          name: peerName,\n          host: hostName,\n          is_upstream: is_upstream,\n        };\n      }\n\n      if (item.key_.includes(\".loss[\")) {\n        pings[key].loss = item.lastvalue;\n      }\n\n      if (item.key_.includes(\".rtt[\")) {\n        pings[key].rtt = item.lastvalue;\n      }\n    }\n\n  // BGP\n  } else {\n    let match = item.key_.match(/\\[(.*?)\\]/);\n\n    if (match && item.key_.includes(\"bgp.session\")) {\n      let peer = match[1];\n\n      if (!sessions[peer]) {\n        sessions[peer] = {};\n      }\n\n      if (item.key_.includes(\"state\")) {\n        sessions[peer].state = item.lastvalue;\n      }\n\n      if (item.key_.includes(\"rcvd\")) {\n        sessions[peer].rcvd = item.lastvalue;\n      }\n    }\n  }\n}\n\n// 1. SAÚDE\nif (conf.command === \"saude\" || conf.command === \"all\") {\n  if (Object.keys(saude).length > 0) {\n    msg += \"*SAÚDE*\\n\";\n\n    for (let host in saude) {\n      let h = saude[host];\n\n      msg += `*Equipamento:* \\`${host}\\`\\n`;\n\n      let parts = [];\n\n      if (h.cpu.length > 0) {\n        let avgCpu = h.cpu.reduce((a, b) => a + b, 0) / h.cpu.length;\n        parts.push(`*CPU:* \\`${avgCpu.toFixed(1)}%\\``);\n      }\n\n      if (h.mem !== null) {\n        parts.push(`*RAM:* \\`${h.mem.toFixed(1)}%\\``);\n      }\n\n      if (parts.length > 0) {\n        msg += parts.join(\"  |  \") + \"\\n\";\n      }\n\n      if (h.temp.length > 0) {\n        let maxTemp = Math.max(...h.temp);\n        msg += `*Temp:* \\`${maxTemp.toFixed(1)} °C\\`\\n`;\n      }\n    }\n\n    msg += \"\\n\";\n  }\n}\n\n// 2. CONSUMO\nif (\n  conf.command === \"consumo\" ||\n  conf.command === \"cgnat\" ||\n  conf.command === \"all\"\n) {\n  if (Object.keys(consumo_in).length > 0) {\n    msg += \"*CONSUMO ATUAL*\\n\";\n\n    let total_in = 0;\n    let total_24h = 0;\n    let has_24h = false;\n\n    for (let peer in consumo_in) {\n      let c = consumo_in[peer];\n      let gbps = Number(c.currentGbps) || 0;\n      let gbps24 = c.historyGbps !== null && c.historyGbps !== undefined ? Number(c.historyGbps) : null;\n\n      total_in += gbps;\n\n      let line = `*${cleanPeerName(peer)}:* \\`${gbps.toFixed(2)} Gbps\\``;\n\n      if (gbps24 !== null && !Number.isNaN(gbps24)) {\n        has_24h = true;\n        total_24h += gbps24;\n\n        let diff = gbps - gbps24;\n        let diffSign = diff >= 0 ? \"+\" : \"\";\n        let perc = gbps24 > 0 ? (diff / gbps24) * 100 : null;\n\n        line += ` | *24h atrás:* \\`${gbps24.toFixed(2)} Gbps\\``;\n        line += ` | *Dif:* \\`${diffSign}${diff.toFixed(2)} Gbps`;\n\n        if (perc !== null) {\n          let percSign = perc >= 0 ? \"+\" : \"\";\n          line += ` / ${percSign}${perc.toFixed(0)}%`;\n        }\n\n        line += \"`\";\n      }\n\n      msg += line + \"\\n\";\n    }\n\n    let totalLine = `*Total:* \\`${total_in.toFixed(2)} Gbps\\``;\n\n    if (has_24h) {\n      let totalDiff = total_in - total_24h;\n      let totalDiffSign = totalDiff >= 0 ? \"+\" : \"\";\n      let totalPerc = total_24h > 0 ? (totalDiff / total_24h) * 100 : null;\n\n      totalLine += ` | *24h atrás:* \\`${total_24h.toFixed(2)} Gbps\\``;\n      totalLine += ` | *Dif:* \\`${totalDiffSign}${totalDiff.toFixed(2)} Gbps`;\n\n      if (totalPerc !== null) {\n        let totalPercSign = totalPerc >= 0 ? \"+\" : \"\";\n        totalLine += ` / ${totalPercSign}${totalPerc.toFixed(0)}%`;\n      }\n\n      totalLine += \"`\";\n    }\n\n    msg += totalLine + \"\\n\\n\";  }\n}\n\n// 3. BNG / Total PPPoE por host\nif (conf.command === \"bng\" || conf.command === \"all\") {\n  let hasBng = false;\n  let bngMsg = \"*BNG*\\n\";\n\n  for (let host in bngs) {\n    let bng = bngs[host];\n\n    let totalClientes = 0;\n\n    if (\n      bng.total !== null &&\n      bng.total !== undefined &&\n      Number(bng.total) > 0\n    ) {\n      totalClientes = Number(bng.total);\n    } else if (Object.keys(bng.services).length > 0) {\n      totalClientes = Object.values(bng.services)\n        .map((v) => Number(v) || 0)\n        .reduce((a, b) => a + b, 0);\n    }\n\n    if (totalClientes > 0) {\n      if (Object.keys(bngs).length > 1) {\n        bngMsg += `*Equipamento:* \\`${host}\\`\\n`;\n      }\n\n      bngMsg += `*Clientes Online:* \\`${totalClientes}\\`\\n\\n`;\n      hasBng = true;\n    }\n  }\n\n  if (hasBng) {\n    msg += bngMsg;\n  }\n}\n\n// 4. BGP\nif (conf.command === \"bgp\" || conf.command === \"all\") {\n  let hasBgp = false;\n  let bMsg = \"*BGP*\\n\";\n\n  if (Object.keys(sessions).length > 0) {\n    for (let peer in sessions) {\n      let status = sessions[peer].state == \"1\" ? \"`UP`\" : \"`DOWN`\";\n      let routes = sessions[peer].rcvd || 0;\n\n      bMsg += `*Peer:* \\`${peer}\\` - ${status}\\n`;\n      bMsg += `*Rotas:* \\`${routes}\\`\\n`;\n\n      hasBgp = true;\n    }\n  }\n\n  if (hasBgp) {\n    msg += bMsg + \"\\n\";\n  }\n}\n\n// 5. LATÊNCIA E PERDA\nif (conf.command === \"ping\" || conf.command === \"all\") {\n  let hasPing = false;\n  let pingMsg = \"*LATÊNCIA E PERDA*\\n\";\n\n  let pingsPorHost = {};\n\n  if (Object.keys(pings).length > 0) {\n    for (let key in pings) {\n      let p = pings[key];\n\n      if (conf.command === \"all\" && !p.is_upstream) {\n        continue;\n      }\n\n      if (!p.host) {\n        p.host = \"Sem host\";\n      }\n\n      if (!pingsPorHost[p.host]) {\n        pingsPorHost[p.host] = [];\n      }\n\n      pingsPorHost[p.host].push(p);\n    }\n\n    for (let host in pingsPorHost) {\n      pingMsg += `*Equipamento:* \\`${host}\\`\\n`;\n\n      for (let p of pingsPorHost[host]) {\n        let p_parts = [];\n\n        if (p.loss !== undefined && p.loss !== null) {\n          p_parts.push(`*Perda:* \\`${Number(p.loss).toFixed(0)}%\\``);\n        }\n\n        if (p.rtt !== undefined && p.rtt !== null) {\n          p_parts.push(`*Latência:* \\`${Number(p.rtt).toFixed(1)} ms\\``);\n        }\n\n        if (p_parts.length > 0) {\n          pingMsg +=\n            `*Alvo:* \\`${p.name}\\`\\n` +\n            p_parts.join(\"  |  \") +\n            \"\\n\";\n\n          hasPing = true;\n        }\n      }\n\n      pingMsg += \"\\n\";\n    }\n\n    if (hasPing) {\n      msg += pingMsg;\n    }\n  }\n}\n\n// 6. ENLACES / SFP / PTP agrupado por equipamento\nif (\n  conf.command === \"sfp\" ||\n  conf.command === \"ptp\" ||\n  conf.command === \"all\"\n) {\n  let hasEnlace = false;\n  let enlaceMsg = \"*ENLACES*\\n\";\n\n  let enlacesPorHost = {};\n  let ptpSignals = [];\n\n  if (Object.keys(sfps).length > 0) {\n    for (let key in sfps) {\n      // PTP / Mimosa / Ubiquiti\n      if (key === \"PTP\") {\n        for (let ptpName in sfps[key]) {\n          ptpSignals.push({\n            name: ptpName\n              .replace(\"Mimosa: Signal strength\", \"Mimosa\")\n              .replace(\"Sinal \", \"\")\n              .trim(),\n            value: sfps[key][ptpName],\n          });\n\n          hasEnlace = true;\n        }\n\n        continue;\n      }\n\n      let portData = sfps[key];\n\n      if (portData.rx !== undefined || portData.tx !== undefined) {\n        let host = portData.host || \"Sem equipamento\";\n\n        if (!enlacesPorHost[host]) {\n          enlacesPorHost[host] = [];\n        }\n\n        let rx =\n          portData.rx !== undefined && portData.rx !== null\n            ? Number(portData.rx).toFixed(2)\n            : \"N/A\";\n\n        let tx =\n          portData.tx !== undefined && portData.tx !== null\n            ? Number(portData.tx).toFixed(2)\n            : \"N/A\";\n\n        let interfaceName = portData.port;\n\n        if (portData.alias) {\n          interfaceName += ` (${portData.alias})`;\n        }\n\n        enlacesPorHost[host].push({\n          interfaceName,\n          rx,\n          tx,\n        });\n\n        hasEnlace = true;\n      }\n    }\n  }\n\n  // SFPs agrupadas por equipamento\n  for (let host in enlacesPorHost) {\n    enlaceMsg += `*Equipamento:* \\`${host}\\`\\n`;\n\n    enlacesPorHost[host]\n      .sort((a, b) => a.interfaceName.localeCompare(b.interfaceName))\n      .forEach((iface) => {\n        enlaceMsg += `\\`${iface.interfaceName}\\` *RX/TX:* \\`${iface.rx} / ${iface.tx} dBm\\`\\n`;\n      });\n\n    enlaceMsg += \"\\n\";\n  }\n\n  // Sinais PTP separados\n  if (ptpSignals.length > 0) {\n    enlaceMsg += \"*PTP*\\n\";\n\n    for (let ptp of ptpSignals) {\n      enlaceMsg += `*${ptp.name}:* \\`${ptp.value} dBm\\`\\n`;\n    }\n\n    enlaceMsg += \"\\n\";\n  }\n\n  if (hasEnlace) {\n    msg += enlaceMsg;\n  }\n}\n\nif (msg.length === initialMsgLength) {\n  msg += \"_Nenhuma informação disponível para este serviço no momento._\\n\\n\";\n}\n\nreturn [\n  {\n    json: {\n      text_to_send: msg.trim(),\n      remoteJid: conf.remoteJid,\n    },\n  },\n];"
+      },
+      "id": "04a0cd77-020d-4a4e-b4da-c7808e19660a",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10432,
+        1872
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Mapping').first().json.evo_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Config & Mapping').first().json.evo_apikey }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  number: $json.remoteJid,\n  text: $json.text_to_send,\n  delay: 0,\n  quoted: $('Config & Mapping').first().json.messageKey\n    ? {\n        key: $('Config & Mapping').first().json.messageKey,\n        message: $('Config & Mapping').first().json.messagePayload || undefined\n      }\n    : undefined,\n  linkPreview: false\n}) }}",
+        "options": {}
+      },
+      "id": "c94f7578-1016-4fc8-ac21-d92f5730f54d",
+      "name": "Send to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        10640,
+        1872
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Zabbix API (Get Items)').first().json.result || [];\nconst conf = $('Config & Mapping').first().json;\n\nconst now = Math.floor(Date.now() / 1000);\nconst targetTs = now - 86400;\nconst windowSeconds = 900; // procura amostra em uma janela de 15 min ao redor de 24h atrás\n\nconst needsConsumptionHistory = [\"consumo\", \"cgnat\", \"all\"].includes(conf.command);\n\nconst consumptionItems = needsConsumptionHistory\n  ? items.filter((item) => {\n      return (\n        item.itemid &&\n        item.name &&\n        item.name.includes(\"UPSTREAM\") &&\n        item.key_ &&\n        item.key_.startsWith(\"net.if.in[\")\n      );\n    })\n  : [];\n\nconst byHistoryType = {};\n\nfor (const item of consumptionItems) {\n  // Zabbix history.get usa os mesmos tipos numéricos principais do value_type:\n  // 0 = numeric float, 3 = numeric unsigned.\n  const historyType = String(item.value_type ?? \"0\");\n\n  if (![\"0\", \"3\"].includes(historyType)) {\n    continue;\n  }\n\n  if (!byHistoryType[historyType]) {\n    byHistoryType[historyType] = [];\n  }\n\n  byHistoryType[historyType].push(item.itemid);\n}\n\nconst requests = [];\n\nfor (const historyType of [\"0\", \"3\"]) {\n  const itemids = [...new Set(byHistoryType[historyType] || [])];\n\n  requests.push({\n    json: {\n      target_ts: targetTs,\n      zabbix_history_params: {\n        output: [\"itemid\", \"clock\", \"value\"],\n        history: Number(historyType),\n        itemids: itemids.length > 0 ? itemids : [\"0\"],\n        time_from: targetTs - windowSeconds,\n        time_till: targetTs + windowSeconds,\n        sortfield: [\"itemid\", \"clock\"],\n        sortorder: \"DESC\"\n      }\n    }\n  });\n}\n\nreturn requests;"
+      },
+      "id": "32bec8ec-4232-4398-a339-e28cc7db4f74",
+      "name": "Prepare History 24h",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10000,
+        1872
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config & Mapping').first().json.config.ZABBIX_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Config & Mapping').first().json.config.ZABBIX_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "jsonrpc",
+              "value": "2.0"
+            },
+            {
+              "name": "method",
+              "value": "history.get"
+            },
+            {
+              "name": "params",
+              "value": "={{ $json.zabbix_history_params }}"
+            },
+            {
+              "name": "id",
+              "value": "2"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f950551d-a408-4dfe-ac32-bd621c70f5be",
+      "name": "Zabbix API (History 24h)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        10208,
+        1872
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Evolution API": {
+      "main": [
+        [
+          {
+            "node": "Config & Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config & Mapping": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API (Get Items)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (Get Items)": {
+      "main": [
+        [
+          {
+            "node": "Prepare History 24h",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Send to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare History 24h": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API (History 24h)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API (History 24h)": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "284ced9f-92fd-428c-b0b0-f1e2a098ef88",
+  "meta": {
+    "instanceId": "904dca0f86fac1d6ee4a3f48232697865c7294057977e92903af3720995b78ff"
+  },
+  "nodeGroups": [],
+  "id": "qOFrg4mlHKJzXtS6",
+  "tags": []
+}

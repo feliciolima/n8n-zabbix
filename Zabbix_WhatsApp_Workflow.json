@@ -1,0 +1,164 @@
+{
+  "name": "Zabbix WhatsApp Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zabbix-whatsapp-bot",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook Evolution API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [ 0, 300 ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.all()[0].json.body || $input.all()[0].json;\nconst text = body.message?.conversation || body.message?.extendedTextMessage?.text || \"\";\nconst remoteJid = body.key?.remoteJid || body.remoteJid || \"unknown\";\nconst raw_text = text.trim().toLowerCase();\n\n// Mapeamento: Grupo WhatsApp -> { servico: HostID Zabbix }\nconst mapping = {\n  \"120363427916246888@g.us\": {\n    \"bgp\": \"10735\",\n    \"bng\": \"10735\", // Se o BNG for no mesmo router, repete o ID. Se for em outro, põe o ID do outro.\n    \"cgnat\": \"10800\"\n  }\n};\n\nlet command = \"unknown\";\nif (raw_text.startsWith(\"/status bgp\")) command = \"bgp\";\nelse if (raw_text.startsWith(\"/status bng\")) command = \"bng\";\nelse if (raw_text.startsWith(\"/status cgnat\")) command = \"cgnat\";\nelse if (raw_text === \"/status\") command = \"all\";\n\nlet hostMap = mapping[remoteJid] || {};\nlet target_hostid = hostMap[command] || null;\n\nreturn {\n  text: raw_text,\n  command: command,\n  remoteJid: remoteJid,\n  target_hostid: target_hostid,\n  raw_body: body\n};"
+      },
+      "id": "code-mapping",
+      "name": "Parser & Mapping",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 200, 300 ]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.command }}",
+        "rules": {
+          "rules": [
+            { "operation": "equals", "value2": "bgp" },
+            { "operation": "equals", "value2": "bng" },
+            { "operation": "equals", "value2": "cgnat" },
+            { "operation": "equals", "value2": "all" }
+          ]
+        }
+      },
+      "id": "switch-router",
+      "name": "Comandos Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [ 400, 300 ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://<IP_DO_ZABBIX>/api_jsonrpc.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer <SEU_ZABBIX_API_TOKEN>" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "jsonrpc", "value": "2.0" },
+            { "name": "method", "value": "item.get" },
+            { "name": "params", "value": "={{ {\"output\":[\"name\",\"lastvalue\",\"key_\"],\"hostids\":$json.target_hostid,\"search\":{\"key_\":[\"bgp.session.state\", \"bgp.session.rcvd\"]},\"searchByAny\":true} }}" },
+            { "name": "id", "value": "1" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-bgp",
+      "name": "Zabbix API (BGP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [ 660, 100 ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all()[0].json.result || [];\nlet msg = \"🤖 *Status BGP*\\n\\n\";\n\nlet sessions = {};\nfor (let item of items) {\n    let match = item.key_.match(/\\[(.*?)\\]/);\n    if (!match) continue;\n    let peer = match[1];\n    \n    if (!sessions[peer]) sessions[peer] = {};\n    if (item.key_.includes(\"state\")) sessions[peer].state = item.lastvalue;\n    if (item.key_.includes(\"rcvd\")) sessions[peer].rcvd = item.lastvalue;\n}\n\nlet count = 0;\nfor (let peer in sessions) {\n    count++;\n    let status = sessions[peer].state == \"1\" ? \"🟢 UP\" : \"🔴 DOWN\";\n    let routes = sessions[peer].rcvd || 0;\n    msg += `🌐 *Peer:* ${peer}\\nStatus: ${status}\\nRotas: ${routes}\\n\\n`;\n}\n\nif (count === 0) msg += \"Nenhuma sessão BGP monitorada encontrada.\\n\";\n\nreturn { text_to_send: msg, remoteJid: $('Parser & Mapping').first().json.remoteJid };"
+      },
+      "id": "format-bgp",
+      "name": "Format BGP Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 880, 100 ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://<IP_DO_ZABBIX>/api_jsonrpc.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer <SEU_ZABBIX_API_TOKEN>" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "jsonrpc", "value": "2.0" },
+            { "name": "method", "value": "item.get" },
+            { "name": "params", "value": "={{ {\"output\":[\"name\",\"lastvalue\",\"key_\"],\"hostids\":$json.target_hostid,\"search\":{\"key_\":[\"mikrotik.pppoe.total.connections\"]},\"searchByAny\":true} }}" },
+            { "name": "id", "value": "1" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "zabbix-bng",
+      "name": "Zabbix API (BNG)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [ 660, 300 ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all()[0].json.result || [];\nlet pppoe = \"0\";\n\nfor (let item of items) {\n  if (item.key_.includes(\"pppoe.total\")) pppoe = item.lastvalue;\n}\n\nconst msg = `🤖 *Status BNG*\\n\\n👥 *Clientes PPPoE Online:* ${pppoe}\\n✅ Sistema operando normalmente.`;\n\nreturn { text_to_send: msg, remoteJid: $('Parser & Mapping').first().json.remoteJid };"
+      },
+      "id": "format-bng",
+      "name": "Format BNG Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [ 880, 300 ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://<IP_DA_EVOLUTION_API>/message/sendText/<NOME_DA_INSTANCIA>",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "<SEU_EVOLUTION_APIKEY>" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "number", "value": "={{ $json.remoteJid }}" },
+            { "name": "text", "value": "={{ $json.text_to_send }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-whatsapp",
+      "name": "Send to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [ 1150, 200 ]
+    }
+  ],
+  "connections": {
+    "Webhook Evolution API": { "main": [ [ { "node": "Parser & Mapping", "type": "main", "index": 0 } ] ] },
+    "Parser & Mapping": { "main": [ [ { "node": "Comandos Switch", "type": "main", "index": 0 } ] ] },
+    "Comandos Switch": {
+      "main": [
+        [ { "node": "Zabbix API (BGP)", "type": "main", "index": 0 } ],
+        [ { "node": "Zabbix API (BNG)", "type": "main", "index": 0 } ],
+        [],
+        []
+      ]
+    },
+    "Zabbix API (BGP)": { "main": [ [ { "node": "Format BGP Response", "type": "main", "index": 0 } ] ] },
+    "Format BGP Response": { "main": [ [ { "node": "Send to WhatsApp", "type": "main", "index": 0 } ] ] },
+    "Zabbix API (BNG)": { "main": [ [ { "node": "Format BNG Response", "type": "main", "index": 0 } ] ] },
+    "Format BNG Response": { "main": [ [ { "node": "Send to WhatsApp", "type": "main", "index": 0 } ] ] }
+  }
+}
