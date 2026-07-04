@@ -1,0 +1,549 @@
+{
+  "name": "Zabbix WhatsApp ZeroTouch - Discovery Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "schedule-sync",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -920,
+        -80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "execute-trigger",
+      "name": "When Executed by Bot Runtime",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -920,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\n\nreturn [{\n  json: {\n    remoteJid: input.remoteJid || null,\n  },\n}];"
+      },
+      "id": "capture-discovery-input",
+      "name": "Capture Discovery Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -800,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "zabbix_whatsapp_cache",
+        "columns": {
+          "column": [
+            {
+              "name": "remoteJid",
+              "type": "string"
+            },
+            {
+              "name": "clientName",
+              "type": "string"
+            },
+            {
+              "name": "hostgroupName",
+              "type": "string"
+            },
+            {
+              "name": "cacheUpdatedAt",
+              "type": "string"
+            },
+            {
+              "name": "cacheJson",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "ensure-cache-table",
+      "name": "Ensure Cache Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -680,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst targetRemoteJid = input.remoteJid || null;\n\nreturn [{\n  json: {\n    targetRemoteJid,\n    zabbix_params: {\n      output: ['userid', 'username', 'name', 'surname'],\n      selectMedias: ['mediatypeid', 'sendto', 'active'],\n      selectUsrgrps: ['usrgrpid', 'name'],\n    },\n  },\n}];"
+      },
+      "id": "build-user-query",
+      "name": "Build User Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $('Capture Discovery Input').first().json || {};\n\nreturn [{\n  json: {\n    remoteJid: input.remoteJid || null,\n  },\n}];"
+      },
+      "id": "restore-discovery-input",
+      "name": "Restore Discovery Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env[\"ZABBIX_URL\"] || 'http://zabbix-frontend:8080/api_jsonrpc.php' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env[\"ZABBIX_API_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'user.get', params: $json.zabbix_params, id: 1 }) }}",
+        "options": {}
+      },
+      "id": "zabbix-user-get",
+      "name": "Zabbix API - user.get",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -200,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const users = $input.first().json.result || [];\nconst targetRemoteJid = $('Build User Query').first().json.targetRemoteJid || null;\nconst candidates = [];\nconst ignoredGroupNames = new Set([\n  'Guests',\n  'Disabled',\n  'Internal',\n  'Zabbix administrators',\n]);\n\nfunction normalizeSendTo(sendto) {\n  if (Array.isArray(sendto)) return sendto.map(String);\n  if (sendto === undefined || sendto === null) return [];\n  return [String(sendto)];\n}\n\nfor (const user of users) {\n  const medias = user.medias || [];\n  const groups = user.usrgrps || [];\n  for (const media of medias) {\n    if (String(media.active ?? '0') === '1') continue;\n    for (const sendto of normalizeSendTo(media.sendto)) {\n      const remoteJid = sendto.trim();\n      if (!remoteJid.endsWith('@g.us')) continue;\n      if (targetRemoteJid && remoteJid !== targetRemoteJid) continue;\n\n      const clientGroups = groups\n        .map((group) => ({ id: group.usrgrpid, name: group.name }))\n        .filter((group) => {\n          if (!group.name) return false;\n          if (ignoredGroupNames.has(group.name)) return false;\n          if (/^zabbix/i.test(group.name)) return false;\n          if (/admin|super/i.test(group.name)) return false;\n          return true;\n        });\n\n      if (clientGroups.length === 0) {\n        if (targetRemoteJid) {\n          throw new Error(`Usuário ${user.username} não tem User Group de cliente para ${remoteJid}.`);\n        }\n        continue;\n      }\n\n      if (clientGroups.length > 1) {\n        throw new Error(`Usuário ${user.username} precisa ter exatamente 1 User Group de cliente para ${remoteJid}; encontrados: ${clientGroups.map((group) => group.name).join(', ') || 'nenhum'}.`);\n      }\n\n      candidates.push({\n        json: {\n          remoteJid,\n          clientName: clientGroups[0].name,\n          zabbixUser: user.username,\n          userGroupId: clientGroups[0].id,\n          userGroupName: clientGroups[0].name,\n          zabbix_params: {\n            output: ['groupid', 'name'],\n            search: { name: clientGroups[0].name },\n          },\n        },\n      });\n    }\n  }\n}\n\nif (targetRemoteJid && candidates.length === 0) {\n  throw new Error(`Nenhum usuário Zabbix com media WhatsApp ${targetRemoteJid} foi encontrado.`);\n}\n\nreturn candidates;"
+      },
+      "id": "normalize-users",
+      "name": "Normalize Users and Medias",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        40,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env[\"ZABBIX_URL\"] || 'http://zabbix-frontend:8080/api_jsonrpc.php' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env[\"ZABBIX_API_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'hostgroup.get', params: $json.zabbix_params, id: 2 }) }}",
+        "options": {}
+      },
+      "id": "zabbix-hostgroup-get",
+      "name": "Zabbix API - hostgroup.get",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        280,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const groups = $json.result || [];\nconst context = $('Normalize Users and Medias').item.json;\nconst needle = context.userGroupName.toLowerCase();\nconst exactMatches = groups.filter((group) => String(group.name || '').toLowerCase() === needle);\nconst containsMatches = groups.filter((group) => String(group.name || '').toLowerCase().includes(needle));\nconst matches = exactMatches.length > 0 ? exactMatches : containsMatches;\n\nif (matches.length !== 1) {\n  throw new Error(`User Group ${context.userGroupName} precisa casar com exatamente 1 Host Group. Match exato: ${exactMatches.map((group) => group.name).join(', ') || 'nenhum'}. Match contendo nome: ${containsMatches.map((group) => group.name).join(', ') || 'nenhum'}.`);\n}\n\nreturn {\n  ...context,\n  hostgroupId: matches[0].groupid,\n  hostgroupName: matches[0].name,\n  zabbix_params: {\n    output: ['hostid', 'host', 'name'],\n    groupids: [matches[0].groupid],\n    monitored_hosts: true,\n  },\n};"
+      },
+      "id": "select-hostgroup",
+      "name": "Select Hostgroup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env[\"ZABBIX_URL\"] || 'http://zabbix-frontend:8080/api_jsonrpc.php' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env[\"ZABBIX_API_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'host.get', params: $json.zabbix_params, id: 3 }) }}",
+        "options": {}
+      },
+      "id": "zabbix-host-get",
+      "name": "Zabbix API - host.get",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        760,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const hostResponse = $('Zabbix API - host.get').item.json;\nconst context = $('Select Hostgroup').item.json;\nconst hosts = hostResponse.result || [];\n\nif (hosts.length === 0) {\n  throw new Error(`Nenhum host encontrado no hostgroup ${context.hostgroupName}.`);\n}\n\nconst capabilityKeys = [\n  'bgp.session.state',\n  'bgp.session.rcvd',\n  'rosv7.bgp.session.state',\n  'rosv7.bgp.session.rcvd',\n  'mikrotik.pppoe.total.connections',\n  'pppoe.service.',\n  'rosv7.pppoe.total.connections',\n  'rosv7.pppoe.service.active[',\n  'net.if.in[',\n  'net.if.out[',\n  'system.cpu.util[',\n  'vm.memory.util[',\n  'sensor.temp.value[',\n  'sfp.rx[',\n  'sfp.tx[',\n  'sfp.[rx.',\n  'sfp.[tx.',\n  'rosv7.sfp.rx[',\n  'rosv7.sfp.tx[',\n  'mimosa.radio.signal',\n  'ubntStaSignal[',\n  'remote.ping.loss[',\n  'remote.ping.rtt[',\n  'rosv7.remote.ping.loss[',\n  'rosv7.remote.ping.rtt[',\n];\n\nreturn {\n  ...context,\n  hosts: hosts.map((host) => ({\n    hostid: host.hostid,\n    name: host.name || host.host || host.hostid,\n  })),\n  zabbix_params: {\n    output: ['itemid', 'name', 'key_', 'hostid', 'value_type'],\n    selectHosts: ['hostid', 'name'],\n    hostids: hosts.map((host) => host.hostid),\n    search: { key_: capabilityKeys },\n    searchByAny: true,\n  },\n};"
+      },
+      "id": "build-capability-query",
+      "name": "Build Capability Item Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env[\"ZABBIX_URL\"] || 'http://zabbix-frontend:8080/api_jsonrpc.php' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env[\"ZABBIX_API_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'item.get', params: $json.zabbix_params, id: 4 }) }}",
+        "options": {}
+      },
+      "id": "zabbix-capability-items",
+      "name": "Zabbix API - capability item.get",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1240,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const context = $('Build Capability Item Query').item.json;\nconst items = $json.result || [];\n\nconst capabilityRules = {\n  bgp: (item) => item.key_.includes('bgp.session.state') || item.key_.includes('bgp.session.rcvd') || item.key_.includes('rosv7.bgp.session.state') || item.key_.includes('rosv7.bgp.session.rcvd'),\n  bng: (item) => item.key_.includes('mikrotik.pppoe.total.connections') || item.key_.includes('rosv7.pppoe.total.connections') || item.key_.startsWith('pppoe.service.') || item.key_.startsWith('rosv7.pppoe.service.active['),\n  consumo: (item) => item.key_.startsWith('net.if.in[') || item.key_.startsWith('net.if.out['),\n  cgnat: (item) => item.key_.startsWith('net.if.in[') || item.key_.startsWith('net.if.out['),\n  saude: (item) => item.key_.startsWith('system.cpu.util[') || item.key_.startsWith('vm.memory.util[') || item.key_.startsWith('sensor.temp.value['),\n  sfp: (item) => item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('rosv7.sfp.rx[') || item.key_.startsWith('rosv7.sfp.tx['),\n  ptp: (item) => item.key_.includes('mimosa.radio.signal') || item.key_.startsWith('ubntStaSignal[') || item.key_.toLowerCase().includes('signal'),\n  ping: (item) => item.key_.startsWith('remote.ping.loss[') || item.key_.startsWith('remote.ping.rtt[') || item.key_.startsWith('rosv7.remote.ping.loss[') || item.key_.startsWith('rosv7.remote.ping.rtt['),\n};\n\nconst hostMap = new Map(context.hosts.map((host) => [\n  String(host.hostid),\n  { ...host, capabilities: [] },\n]));\n\nfor (const item of items) {\n  const hostid = String(item.hostid || item.hosts?.[0]?.hostid || '');\n  if (!hostid || !hostMap.has(hostid) || !item.key_) continue;\n\n  const host = hostMap.get(hostid);\n  for (const [capability, matcher] of Object.entries(capabilityRules)) {\n    if (matcher(item) && !host.capabilities.includes(capability)) {\n      host.capabilities.push(capability);\n    }\n  }\n}\n\nconst hosts = [...hostMap.values()].filter((host) => host.capabilities.length > 0);\nconst hostidsByCapability = {};\n\nfor (const host of hosts) {\n  for (const capability of host.capabilities) {\n    if (!hostidsByCapability[capability]) hostidsByCapability[capability] = [];\n    hostidsByCapability[capability].push(host.hostid);\n  }\n}\n\nconst cache = {\n  remoteJid: context.remoteJid,\n  clientName: context.clientName,\n  zabbixUser: context.zabbixUser,\n  userGroupName: context.userGroupName,\n  hostgroupId: context.hostgroupId,\n  hostgroupName: context.hostgroupName,\n  hosts,\n  hostidsByCapability,\n  cacheUpdatedAt: new Date().toISOString(),\n};\n\nreturn {\n  remoteJid: cache.remoteJid,\n  clientName: cache.clientName,\n  hostgroupName: cache.hostgroupName,\n  cacheUpdatedAt: cache.cacheUpdatedAt,\n  cacheJson: JSON.stringify(cache),\n  cache,\n};"
+      },
+      "id": "build-cache-payload",
+      "name": "Build Cache Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "zabbix_whatsapp_cache"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "remoteJid",
+              "condition": "eq",
+              "keyValue": "={{ $json.remoteJid }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "remoteJid": "={{ $json.remoteJid }}",
+            "clientName": "={{ $json.clientName }}",
+            "hostgroupName": "={{ $json.hostgroupName }}",
+            "cacheUpdatedAt": "={{ $json.cacheUpdatedAt }}",
+            "cacheJson": "={{ $json.cacheJson }}"
+          },
+          "schema": [
+            {
+              "id": "remoteJid",
+              "displayName": "remoteJid",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "clientName",
+              "displayName": "clientName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hostgroupName",
+              "displayName": "hostgroupName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cacheUpdatedAt",
+              "displayName": "cacheUpdatedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cacheJson",
+              "displayName": "cacheJson",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "upsert-cache",
+      "name": "Upsert Cache Row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1720,
+        40
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Capture Discovery Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Bot Runtime": {
+      "main": [
+        [
+          {
+            "node": "Capture Discovery Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Discovery Input": {
+      "main": [
+        [
+          {
+            "node": "Ensure Cache Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensure Cache Table": {
+      "main": [
+        [
+          {
+            "node": "Restore Discovery Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Discovery Input": {
+      "main": [
+        [
+          {
+            "node": "Build User Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build User Query": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API - user.get",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API - user.get": {
+      "main": [
+        [
+          {
+            "node": "Normalize Users and Medias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Users and Medias": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API - hostgroup.get",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API - hostgroup.get": {
+      "main": [
+        [
+          {
+            "node": "Select Hostgroup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Hostgroup": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API - host.get",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API - host.get": {
+      "main": [
+        [
+          {
+            "node": "Build Capability Item Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Capability Item Query": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API - capability item.get",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API - capability item.get": {
+      "main": [
+        [
+          {
+            "node": "Build Cache Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Cache Payload": {
+      "main": [
+        [
+          {
+            "node": "Upsert Cache Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "zerotouch-discovery-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

@@ -1,0 +1,538 @@
+{
+  "name": "Zabbix WhatsApp ZeroTouch - Bot Runtime",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zabbix-whatsapp-zerotouch",
+        "options": {}
+      },
+      "id": "webhook-evolution",
+      "name": "Webhook Evolution API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.all()[0].json.body || $input.all()[0].json;\nconst text =\n  body.data?.message?.conversation ||\n  body.data?.message?.extendedTextMessage?.text ||\n  body.message?.conversation ||\n  '';\nconst remoteJid = body.data?.key?.remoteJid || body.key?.remoteJid || body.remoteJid || 'unknown';\nconst messageKey = body.data?.key || body.key || null;\nconst messagePayload = body.data?.message || body.message || null;\nconst raw_text = text.trim().toLowerCase();\n\nconst commands = {\n  '/bgp': 'bgp',\n  '/status bgp': 'bgp',\n  '/bng': 'bng',\n  '/status bng': 'bng',\n  '/cgnat': 'cgnat',\n  '/status cgnat': 'cgnat',\n  '/consumo': 'consumo',\n  '/status consumo': 'consumo',\n  '/saude': 'saude',\n  '/status saude': 'saude',\n  '/sfp': 'sfp',\n  '/status sfp': 'sfp',\n  '/ptp': 'ptp',\n  '/status ptp': 'ptp',\n  '/ping': 'ping',\n  '/status ping': 'ping',\n  '/status': 'all',\n};\n\nconst command = commands[raw_text] || null;\nif (!command) return [];\n\nconst instance = body.instance || '';\n\nreturn [{\n  json: {\n    text: raw_text,\n    command,\n    remoteJid,\n    messageKey,\n    messagePayload,\n    instance,\n    evo_apikey: body.apikey || '',\n    raw_body: body,\n  },\n}];"
+      },
+      "id": "parse-command",
+      "name": "Parse Incoming Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "zabbix_whatsapp_cache",
+        "columns": {
+          "column": [
+            {
+              "name": "remoteJid",
+              "type": "string"
+            },
+            {
+              "name": "clientName",
+              "type": "string"
+            },
+            {
+              "name": "hostgroupName",
+              "type": "string"
+            },
+            {
+              "name": "cacheUpdatedAt",
+              "type": "string"
+            },
+            {
+              "name": "cacheJson",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "ensure-runtime-cache-table",
+      "name": "Ensure Cache Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -640,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: $('Parse Incoming Command').first().json,\n}];"
+      },
+      "id": "restore-parsed-input",
+      "name": "Restore Parsed Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "rowExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "zabbix_whatsapp_cache"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "remoteJid",
+              "condition": "eq",
+              "keyValue": "={{ $json.remoteJid }}"
+            }
+          ]
+        }
+      },
+      "id": "cache-exists",
+      "name": "Cache Row Exists?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "zabbix_whatsapp_cache"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "remoteJid",
+              "condition": "eq",
+              "keyValue": "={{ $json.remoteJid }}"
+            }
+          ]
+        }
+      },
+      "id": "cache-missing",
+      "name": "Cache Row Missing?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "zabbix_whatsapp_cache"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "remoteJid",
+              "condition": "eq",
+              "keyValue": "={{ $json.remoteJid }}"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "id": "get-cache-row",
+      "name": "Get Cache Row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        80,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const row = $json;\nconst conf = $('Parse Incoming Command').first().json;\nconst cache = JSON.parse(row.cacheJson);\n\nreturn {\n  ...conf,\n  cache,\n};"
+      },
+      "id": "normalize-cached-client",
+      "name": "Normalize Cached Client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "REPLACE_WITH_DISCOVERY_WORKFLOW_ID",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "execute-discovery-sync",
+      "name": "Execute Discovery Sync",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        80,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const row = $json;\nconst conf = $('Parse Incoming Command').first().json;\nconst cache = row.cacheJson ? JSON.parse(row.cacheJson) : row.cache;\n\nif (!cache) {\n  throw new Error(`Discovery pontual não retornou cache para ${conf.remoteJid}.`);\n}\n\nreturn {\n  ...conf,\n  cache,\n};"
+      },
+      "id": "normalize-sync-result",
+      "name": "Normalize Sync Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const commandCapabilities = {\n  bgp: ['bgp'],\n  bng: ['bng'],\n  cgnat: ['cgnat', 'consumo'],\n  consumo: ['consumo'],\n  saude: ['saude'],\n  sfp: ['sfp'],\n  ptp: ['ptp', 'sfp'],\n  ping: ['ping'],\n  all: ['bgp', 'bng', 'consumo', 'cgnat', 'saude', 'sfp', 'ptp', 'ping'],\n};\n\nconst capabilityKeys = {\n  bgp: ['bgp.session.state', 'bgp.session.rcvd', 'rosv7.bgp.session.state', 'rosv7.bgp.session.rcvd'],\n  bng: ['mikrotik.pppoe.total.connections', 'pppoe.service.[', 'rosv7.pppoe.total.connections', 'rosv7.pppoe.service.active['],\n  cgnat: ['net.if.in[', 'net.if.out['],\n  consumo: ['net.if.in[', 'net.if.out['],\n  saude: ['system.cpu.util[', 'vm.memory.util[', 'sensor.temp.value['],\n  sfp: ['sfp.rx[', 'sfp.tx[', 'sfp.[rx.', 'sfp.[tx.', 'rosv7.sfp.rx[', 'rosv7.sfp.tx['],\n  ptp: ['mimosa.radio.signal', 'ubntStaSignal[', 'signal'],\n  ping: ['remote.ping.loss[', 'remote.ping.rtt[', 'rosv7.remote.ping.loss[', 'rosv7.remote.ping.rtt['],\n};\n\nreturn $input.all().flatMap((input) => {\n  const conf = input.json;\n  const cache = conf.cache;\n  const wantedCapabilities = commandCapabilities[conf.command] || [];\n  const hostids = new Set();\n  const searchKeys = new Set();\n\n  for (const capability of wantedCapabilities) {\n    for (const hostid of cache.hostidsByCapability?.[capability] || []) {\n      hostids.add(hostid);\n    }\n    for (const key of capabilityKeys[capability] || []) {\n      searchKeys.add(key);\n    }\n  }\n\n  if (hostids.size === 0 || searchKeys.size === 0) return [];\n\n  return [{\n    json: {\n      ...conf,\n      nome_empresa: cache.clientName,\n      equipamento: cache.hostgroupName,\n      zabbix_params: {\n        output: ['itemid', 'name', 'lastvalue', 'key_', 'value_type'],\n        selectHosts: ['hostid', 'name'],\n        hostids: [...hostids],\n        search: { key_: [...searchKeys] },\n        searchByAny: true,\n      },\n    },\n  }];\n});"
+      },
+      "id": "build-items-query",
+      "name": "Build Zabbix Items Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env[\"ZABBIX_URL\"] || 'http://zabbix-frontend:8080/api_jsonrpc.php' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env[\"ZABBIX_API_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'item.get', params: $json.zabbix_params, id: 1 }) }}",
+        "options": {}
+      },
+      "id": "zabbix-item-get",
+      "name": "Zabbix API - item.get",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        800,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Zabbix API - item.get').first().json.result || [];\nconst conf = $('Build Zabbix Items Query').first().json;\n\nconst now = Math.floor(Date.now() / 1000);\nconst targetTs = now - 86400;\nconst windowSeconds = 900;\n\nconst needsConsumptionHistory = ['consumo', 'cgnat', 'all'].includes(conf.command);\nconst consumptionItems = needsConsumptionHistory\n  ? items.filter((item) => (\n      item.itemid &&\n      item.name &&\n      /(?:UPSTREAM|UPLINK)/i.test(item.name) &&\n      item.key_ &&\n      item.key_.startsWith('net.if.in[')\n    ))\n  : [];\n\nconst byHistoryType = {};\n\nfor (const item of consumptionItems) {\n  const historyType = String(item.value_type ?? '0');\n  if (!['0', '3'].includes(historyType)) continue;\n  if (!byHistoryType[historyType]) byHistoryType[historyType] = [];\n  byHistoryType[historyType].push(item.itemid);\n}\n\nreturn ['0', '3'].map((historyType) => {\n  const itemids = [...new Set(byHistoryType[historyType] || [])];\n  return {\n    json: {\n      ...conf,\n      target_ts: targetTs,\n      zabbix_history_params: {\n        output: ['itemid', 'clock', 'value'],\n        history: Number(historyType),\n        itemids: itemids.length > 0 ? itemids : ['0'],\n        time_from: targetTs - windowSeconds,\n        time_till: targetTs + windowSeconds,\n        sortfield: ['itemid', 'clock'],\n        sortorder: 'DESC',\n      },\n    },\n  };\n});"
+      },
+      "id": "prepare-history",
+      "name": "Prepare History 24h",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env[\"ZABBIX_URL\"] || 'http://zabbix-frontend:8080/api_jsonrpc.php' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env[\"ZABBIX_API_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'history.get', params: $json.zabbix_history_params, id: 2 }) }}",
+        "options": {}
+      },
+      "id": "zabbix-history-get",
+      "name": "Zabbix API - history.get",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1280,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Zabbix API - item.get').first().json.result || [];\nconst conf = $('Build Zabbix Items Query').first().json;\n\nconst historyRows = $input.all().flatMap((entry) => entry.json.result || []);\nconst targetTs = $('Prepare History 24h').first().json.target_ts || (Math.floor(Date.now() / 1000) - 86400);\nconst history24ByItemId = {};\n\nfor (const row of historyRows) {\n  if (!row.itemid || row.value === undefined || row.value === null) continue;\n  const current = history24ByItemId[row.itemid];\n  const rowDistance = Math.abs(Number(row.clock) - targetTs);\n  const currentDistance = current ? Math.abs(Number(current.clock) - targetTs) : Infinity;\n  if (!current || rowDistance < currentDistance) history24ByItemId[row.itemid] = row;\n}\n\nconst data = new Date();\nconst dataStr =\n  data.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) +\n  ' ' +\n  data.toLocaleTimeString('pt-BR', {\n    timeZone: 'America/Sao_Paulo',\n    hour: '2-digit',\n    minute: '2-digit',\n  });\n\nlet msg = `*${conf.nome_empresa} | Monitoramento da Rede*\\n\\n`;\n\nconst sessions = {};\nconst bngs = {};\nconst consumo_in = {};\nconst sfps = {};\nconst saude = {};\nconst pings = {};\nconst minConsumptionGbps = 0.01;\n\nfunction ensureBng(hostName) {\n  const host = hostName || 'BNG';\n  if (!bngs[host]) bngs[host] = { total: null, services: {} };\n  return bngs[host];\n}\n\nfunction cleanPeerName(name) {\n  return String(name || '')\n    .replace(/^(?:UPSTREAM|UPLINK)-/i, '')\n    .replace(/-(?:UPSTREAM|UPLINK)$/i, '')\n    .replace(/^\\[(?:UPSTREAM|UPLINK)\\]\\s*/i, '')\n    .replace(/\\s*\\[(?:UPSTREAM|UPLINK)\\]\\s*/ig, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfor (const item of items) {\n  const hostName = item.hosts && item.hosts.length > 0 ? item.hosts[0].name : '';\n\n  if (item.key_.includes('pppoe.total') || item.key_.includes('mikrotik.pppoe.total.connections')) {\n    ensureBng(hostName).total = item.lastvalue;\n  } else if (item.key_.startsWith('pppoe.service.') || item.key_.startsWith('rosv7.pppoe.service.active[')) {\n    const bng = ensureBng(hostName);\n    let serviceName = item.name || item.key_;\n    const match = item.name.match(/PPPoEs ativos em (.*?) \\(/);\n    if (match) {\n      serviceName = match[1];\n    } else {\n      serviceName = serviceName.replace('PPPoEs ativos em ', '').replace('PPPoE ativos em ', '').trim();\n    }\n    bng.services[serviceName] = item.lastvalue;\n  } else if (/(?:UPSTREAM|UPLINK)/i.test(item.name) && item.key_.startsWith('net.if.in[')) {\n    const parenthesisMatch = item.name.match(/\\(([^)]*(?:UPSTREAM|UPLINK)[^)]*)\\)/i);\n    const markerMatch = item.name.match(/(?:UPSTREAM|UPLINK)-([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+)-(?:UPSTREAM|UPLINK)/i);\n    const peerName = parenthesisMatch?.[1] || (markerMatch ? (markerMatch[1] || markerMatch[2]) : item.name);\n    if (peerName) {\n      const pName = peerName.toUpperCase();\n      if (!pName.includes('V6') && !pName.includes('CGNAT')) {\n        const currentGbps = Number(item.lastvalue) / 1000000000;\n        const historyRow = history24ByItemId[item.itemid];\n        const historyGbps = historyRow ? Number(historyRow.value) / 1000000000 : null;\n        consumo_in[peerName] = { currentGbps, historyGbps };\n      }\n    }\n  } else if (item.key_.startsWith('system.cpu.util[')) {\n    if (!saude[hostName]) saude[hostName] = { cpu: [], mem: null, temp: [] };\n    saude[hostName].cpu.push(Number(item.lastvalue));\n  } else if (item.key_.startsWith('vm.memory.util[')) {\n    if (!saude[hostName]) saude[hostName] = { cpu: [], mem: null, temp: [] };\n    saude[hostName].mem = Number(item.lastvalue);\n  } else if (item.key_.startsWith('sensor.temp.value[')) {\n    if (!saude[hostName]) saude[hostName] = { cpu: [], mem: null, temp: [] };\n    saude[hostName].temp.push(Number(item.lastvalue));\n  } else if (item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('rosv7.sfp.rx[') || item.key_.startsWith('rosv7.sfp.tx[')) {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match) {\n      const rawPortId = match[1];\n      const legacyBracketMatch = rawPortId.match(/^(?:rx|tx)\\.(.+)$/i);\n      const portId = legacyBracketMatch ? legacyBracketMatch[1] : rawPortId;\n      const interfaceMatch = item.name.match(/Interface\\s+(.+?):/i);\n      const powerPrefixMatch = item.name.match(/^(?:RX|TX) Power:\\s*(.+?)(?:\\s+-|$)/i);\n      const aliasMatch = item.name.match(/\\(([^)]+)\\)/);\n      const portName = (interfaceMatch?.[1] || powerPrefixMatch?.[1] || aliasMatch?.[1] || portId).trim();\n      const key = `${portId}_${hostName}`;\n      if (!sfps[key]) sfps[key] = { port: portName, host: hostName, alias: '' };\n      if (portName && sfps[key].port === portId) sfps[key].port = portName;\n      if (item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('rosv7.sfp.rx[')) sfps[key].rx = item.lastvalue;\n      if (item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('rosv7.sfp.tx[')) sfps[key].tx = item.lastvalue;\n      if (aliasMatch && !interfaceMatch && !powerPrefixMatch) sfps[key].alias = aliasMatch[1];\n    }\n  } else if (item.key_.includes('mimosa.radio.signal') || item.key_.startsWith('ubntStaSignal[') || item.name.includes('Sinal')) {\n    if (!sfps.PTP) sfps.PTP = {};\n    sfps.PTP[item.name] = item.lastvalue;\n  } else if (item.key_.startsWith('remote.ping.') || item.key_.startsWith('rosv7.remote.ping.')) {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match) {\n      const peerName = item.name.replace(' - Loss', '').replace(' - RTT', '').replace('Loss', '').replace('RTT', '').trim();\n      const nUpper = peerName.toUpperCase();\n      const is_upstream =\n        nUpper.includes('UPSTREAM') ||\n        nUpper.includes('UPLINK') ||\n        nUpper.includes('BGP') ||\n        nUpper.includes('TRANSITO') ||\n        nUpper.includes('TRÂNSITO') ||\n        nUpper.includes('NORTH') ||\n        nUpper.includes('CENTURY') ||\n        nUpper.includes('ALGAR') ||\n        nUpper.includes('VOGEL') ||\n        nUpper.includes('HOSTFIBER') ||\n        nUpper.includes('IX');\n      const key = `${peerName}_${hostName}`;\n      if (!pings[key]) pings[key] = { name: peerName, host: hostName, is_upstream };\n      if (item.key_.includes('.loss[')) pings[key].loss = item.lastvalue;\n      if (item.key_.includes('.rtt[')) pings[key].rtt = item.lastvalue;\n    }\n  } else {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match && (item.key_.includes('bgp.session') || item.key_.includes('rosv7.bgp.session'))) {\n      const peer = match[1];\n      if (!sessions[peer]) sessions[peer] = {};\n      if (item.key_.includes('state')) sessions[peer].state = item.lastvalue;\n      if (item.key_.includes('rcvd')) sessions[peer].rcvd = item.lastvalue;\n    }\n  }\n}\n\nconst monitoredHosts = [...new Set(\n  items\n    .map((item) => item.hosts && item.hosts.length > 0 ? item.hosts[0].name : '')\n    .filter((host) => /(BORDA|BGP|BNG|CGNAT|CORE)/i.test(host || ''))\n    .filter(Boolean)\n)];\n\nif (monitoredHosts.length > 0) {\n  msg += '*Equipamento monitorado*\\n';\n  for (const host of monitoredHosts) msg += `- \\`${host}\\`\\n`;\n  msg += '\\n';\n}\n\nconst initialMsgLength = msg.length;\n\nif (conf.command === 'saude' || conf.command === 'all') {\n  if (Object.keys(saude).length > 0) {\n    msg += '*Saúde do equipamento*\\n';\n    for (const host in saude) {\n      const h = saude[host];\n      if (Object.keys(saude).length > 1) msg += `Equipamento: \\`${host}\\`\\n`;\n      if (h.cpu.length > 0) {\n        const avgCpu = h.cpu.reduce((a, b) => a + b, 0) / h.cpu.length;\n        msg += `- CPU: \\`${avgCpu.toFixed(1)}%\\`\\n`;\n      }\n      if (h.mem !== null) msg += `- Memória: \\`${h.mem.toFixed(1)}%\\`\\n`;\n      if (h.temp.length > 0) msg += `- Temperatura: \\`${Math.max(...h.temp).toFixed(1)} °C\\`\\n`;\n    }\n    msg += '\\n';\n  }\n}\n\nif (conf.command === 'consumo' || conf.command === 'cgnat' || conf.command === 'all') {\n  const consumoPeers = Object.entries(consumo_in)\n    .filter(([, consumo]) => (Number(consumo.currentGbps) || 0) >= minConsumptionGbps);\n\n  if (consumoPeers.length > 0) {\n    msg += '*Consumo atual*\\n';\n    let total_in = 0;\n    let total_24h = 0;\n    let has_24h = false;\n    for (const [peer, c] of consumoPeers) {\n      const gbps = Number(c.currentGbps) || 0;\n      const gbps24 = c.historyGbps !== null && c.historyGbps !== undefined ? Number(c.historyGbps) : null;\n      total_in += gbps;\n      msg += `- Link: \\`${cleanPeerName(peer)}\\`\\n`;\n      msg += `- Uso atual: \\`${gbps.toFixed(2)} Gbps\\`\\n`;\n      if (gbps24 !== null && !Number.isNaN(gbps24)) {\n        has_24h = true;\n        total_24h += gbps24;\n      }\n    }\n    msg += `- Total em uso: \\`${total_in.toFixed(2)} Gbps\\`\\n\\n`;\n  }\n}\n\nif (conf.command === 'bng' || conf.command === 'all') {\n  let hasBng = false;\n  let bngMsg = '*Clientes conectados agora*\\n';\n  for (const host in bngs) {\n    const bng = bngs[host];\n    let totalClientes = 0;\n    if (bng.total !== null && bng.total !== undefined && Number(bng.total) > 0) {\n      totalClientes = Number(bng.total);\n    } else if (Object.keys(bng.services).length > 0) {\n      totalClientes = Object.values(bng.services).map((v) => Number(v) || 0).reduce((a, b) => a + b, 0);\n    }\n    if (totalClientes > 0) {\n      if (Object.keys(bngs).length > 1) bngMsg += `- Equipamento: \\`${host}\\`\\n`;\n      bngMsg += `- \\`${totalClientes}\\` acessos ativos no momento\\n`;\n      hasBng = true;\n    }\n  }\n  if (hasBng) msg += bngMsg + '\\n';\n}\n\nif (conf.command === 'bgp' || conf.command === 'all') {\n  let hasBgp = false;\n  let bMsg = '*Sessões BGP*\\n';\n  for (const peer in sessions) {\n    const status = sessions[peer].state == '1' ? 'UP' : 'DOWN';\n    bMsg += `- \\`${peer}\\` | Status \\`${status}\\` | Rotas \\`${sessions[peer].rcvd || 0}\\`\\n`;\n    hasBgp = true;\n  }\n  if (hasBgp) msg += bMsg + '\\n';\n}\n\nif (conf.command === 'ping' || conf.command === 'all') {\n  let hasPing = false;\n  let pingMsg = '*Latência e perda*\\n';\n  const pingsPorHost = {};\n  for (const key in pings) {\n    const p = pings[key];\n    if (conf.command === 'all' && !p.is_upstream) continue;\n    const host = p.host || 'Sem host';\n    if (!pingsPorHost[host]) pingsPorHost[host] = [];\n    pingsPorHost[host].push(p);\n  }\n  for (const host in pingsPorHost) {\n    if (Object.keys(pingsPorHost).length > 1) pingMsg += `- Equipamento: \\`${host}\\`\\n`;\n    for (const p of pingsPorHost[host]) {\n      const parts = [];\n      if (p.loss !== undefined && p.loss !== null) parts.push(`Perda: \\`${Number(p.loss).toFixed(0)}%\\``);\n      if (p.rtt !== undefined && p.rtt !== null) parts.push(`Latência: \\`${Number(p.rtt).toFixed(1)} ms\\``);\n      if (parts.length > 0) {\n        pingMsg += `\\`${p.name}\\`\\n`;\n        pingMsg += `- ${parts.join(' | ')}\\n`;\n        hasPing = true;\n      }\n    }\n  }\n  if (hasPing) msg += pingMsg + '\\n';\n}\n\nif (conf.command === 'sfp' || conf.command === 'ptp' || conf.command === 'all') {\n  let enlaceMsg = '*Enlaces ópticos*\\n';\n  const enlacesPorHost = {};\n\n  for (const key in sfps) {\n    if (key === 'PTP') continue;\n    const portData = sfps[key];\n    if (portData.rx !== undefined || portData.tx !== undefined) {\n      const host = portData.host || 'Sem equipamento';\n      if (!enlacesPorHost[host]) enlacesPorHost[host] = [];\n      let interfaceName = portData.port;\n      if (portData.alias) interfaceName += ` (${portData.alias})`;\n      enlacesPorHost[host].push({\n        interfaceName,\n        rx: portData.rx !== undefined && portData.rx !== null ? Number(portData.rx).toFixed(2) : 'N/A',\n        tx: portData.tx !== undefined && portData.tx !== null ? Number(portData.tx).toFixed(2) : 'N/A',\n      });\n    }\n  }\n\n  let hasEnlace = false;\n  for (const host in enlacesPorHost) {\n    let hostMsg = '';\n    const mergedIfaces = {};\n    for (const iface of enlacesPorHost[host]) {\n      if (!mergedIfaces[iface.interfaceName]) {\n        mergedIfaces[iface.interfaceName] = { ...iface };\n        continue;\n      }\n      if (mergedIfaces[iface.interfaceName].rx === 'N/A' && iface.rx !== 'N/A') mergedIfaces[iface.interfaceName].rx = iface.rx;\n      if (mergedIfaces[iface.interfaceName].tx === 'N/A' && iface.tx !== 'N/A') mergedIfaces[iface.interfaceName].tx = iface.tx;\n    }\n    Object.values(mergedIfaces).sort((a, b) => a.interfaceName.localeCompare(b.interfaceName)).forEach((iface) => {\n      const rxNum = Number(iface.rx);\n      const txNum = Number(iface.tx);\n      const hasRealRx = Number.isFinite(rxNum) && rxNum !== 0;\n      const hasRealTx = Number.isFinite(txNum) && txNum !== 0;\n      if (!hasRealRx && !hasRealTx) return;\n      const rxText = hasRealRx ? iface.rx : 'N/A';\n      const txText = hasRealTx ? iface.tx : 'N/A';\n      hostMsg += `- \\`${iface.interfaceName}\\`\\n`;\n      hostMsg += `- RX \\`${rxText} dBm\\` / TX \\`${txText} dBm\\`\\n`;\n    });\n    if (hostMsg) {\n      if (Object.keys(enlacesPorHost).length > 1) enlaceMsg += `Equipamento: \\`${host}\\`\\n`;\n      enlaceMsg += hostMsg;\n      hasEnlace = true;\n    }\n  }\n\n  if (hasEnlace) msg += enlaceMsg + '\\n';\n}\n\nif (msg.length === initialMsgLength) return [];\n\nreturn [{\n  json: {\n    text_to_send: msg.trim(),\n    remoteJid: conf.remoteJid,\n  },\n}];"
+      },
+      "id": "format-response",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env[\"EVOLUTION_API_URL\"] || 'http://evolution-api:8080').replace(/\\/$/, '') + '/message/sendText/' + $('Parse Incoming Command').first().json.instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Parse Incoming Command').first().json.evo_apikey || $env[\"EVOLUTION_API_KEY\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  number: $json.remoteJid,\n  text: $json.text_to_send,\n  delay: 0,\n  quoted: $('Parse Incoming Command').first().json.messageKey\n    ? {\n        key: $('Parse Incoming Command').first().json.messageKey,\n        message: $('Parse Incoming Command').first().json.messagePayload || undefined\n      }\n    : undefined,\n  linkPreview: false\n}) }}",
+        "options": {}
+      },
+      "id": "send-whatsapp",
+      "name": "Send to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1760,
+        80
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Evolution API": {
+      "main": [
+        [
+          {
+            "node": "Parse Incoming Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Incoming Command": {
+      "main": [
+        [
+          {
+            "node": "Ensure Cache Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensure Cache Table": {
+      "main": [
+        [
+          {
+            "node": "Restore Parsed Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Parsed Input": {
+      "main": [
+        [
+          {
+            "node": "Cache Row Exists?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cache Row Missing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cache Row Exists?": {
+      "main": [
+        [
+          {
+            "node": "Get Cache Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Cache Row": {
+      "main": [
+        [
+          {
+            "node": "Normalize Cached Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Cached Client": {
+      "main": [
+        [
+          {
+            "node": "Build Zabbix Items Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cache Row Missing?": {
+      "main": [
+        [
+          {
+            "node": "Execute Discovery Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Discovery Sync": {
+      "main": [
+        [
+          {
+            "node": "Normalize Sync Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Sync Result": {
+      "main": [
+        [
+          {
+            "node": "Build Zabbix Items Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Zabbix Items Query": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API - item.get",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API - item.get": {
+      "main": [
+        [
+          {
+            "node": "Prepare History 24h",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare History 24h": {
+      "main": [
+        [
+          {
+            "node": "Zabbix API - history.get",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zabbix API - history.get": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Send to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "zerotouch-runtime-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
