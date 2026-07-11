@@ -3,6 +3,81 @@
   "nodes": [
     {
       "parameters": {
+        "content": "## Entrada WhatsApp\nRecebe webhook da Evolution API e normaliza comandos suportados.",
+        "height": 300,
+        "width": 520
+      },
+      "id": "note-runtime-entry",
+      "name": "Note - Entrada WhatsApp",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1320,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Cache do cliente\nGarante a tabela e decide entre cache existente ou discovery pontual.",
+        "height": 520,
+        "width": 900
+      },
+      "id": "note-runtime-cache",
+      "name": "Note - Cache do Cliente",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Consulta Zabbix\nMonta a busca por comando, consulta itens ativos e historico quando necessario.",
+        "height": 300,
+        "width": 1180
+      },
+      "id": "note-runtime-zabbix",
+      "name": "Note - Consulta Zabbix",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Graficos /consumo e /saude\nLogin WEB (index.php) + chart2.php por kind (traffic/memory/temp).\nCPU multi-core: chart.php multi-item (1 PNG). profileIdx obrigatorio no Zabbix 7.\nCreds: env ou /run/secrets/n8n_zabbix_web. API token NAO autentica chart*.php.",
+        "height": 280,
+        "width": 900
+      },
+      "id": "note-runtime-charts",
+      "name": "Note - Graficos Consumo",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Resposta WhatsApp\n/saude = texto sem PNG.\n/saude <metrica> atual|ontem [Nh] = so grafico da metrica (cpu|mem|temp).\n/consumo [Nh] = texto + graficos; atual|ontem = so graficos.\nDefault 6h (1h-48h). Ex.: /saude cpu atual 3h.",
+        "height": 320,
+        "width": 1180
+      },
+      "id": "note-runtime-response",
+      "name": "Note - Resposta WhatsApp",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        20
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "zabbix-whatsapp-zerotouch",
         "options": {}
@@ -12,21 +87,263 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 1,
       "position": [
-        -1120,
-        80
+        -1240,
+        -240
       ]
     },
     {
       "parameters": {
-        "jsCode": "const body = $input.all()[0].json.body || $input.all()[0].json;\nconst text =\n  body.data?.message?.conversation ||\n  body.data?.message?.extendedTextMessage?.text ||\n  body.message?.conversation ||\n  '';\nconst remoteJid = body.data?.key?.remoteJid || body.key?.remoteJid || body.remoteJid || 'unknown';\nconst messageKey = body.data?.key || body.key || null;\nconst messagePayload = body.data?.message || body.message || null;\nconst raw_text = text.trim().toLowerCase();\n\nconst commands = {\n  '/bgp': 'bgp',\n  '/status bgp': 'bgp',\n  '/bng': 'bng',\n  '/status bng': 'bng',\n  '/cgnat': 'cgnat',\n  '/status cgnat': 'cgnat',\n  '/consumo': 'consumo',\n  '/status consumo': 'consumo',\n  '/saude': 'saude',\n  '/status saude': 'saude',\n  '/sfp': 'sfp',\n  '/status sfp': 'sfp',\n  '/ptp': 'ptp',\n  '/status ptp': 'ptp',\n  '/ping': 'ping',\n  '/status ping': 'ping',\n  '/status': 'all',\n};\n\nconst command = commands[raw_text] || null;\nif (!command) return [];\n\nconst instance = body.instance || '';\n\nreturn [{\n  json: {\n    text: raw_text,\n    command,\n    remoteJid,\n    messageKey,\n    messagePayload,\n    instance,\n    evo_apikey: body.apikey || '',\n    raw_body: body,\n  },\n}];"
+        "jsCode": "const COMMAND_CATALOG = [{\"id\":\"help\",\"command\":\"help\",\"canonical\":\"/ajuda\",\"aliases\":[\"/ajuda\",\"/help\",\"/comandos\"],\"section\":\"Geral\",\"help\":\"• `/ajuda` — lista de comandos disponíveis\",\"always\":true},{\"id\":\"status\",\"command\":\"all\",\"canonical\":\"/status\",\"aliases\":[\"/status\"],\"capabilities\":[\"bgp\",\"bng\",\"consumo\",\"saude_cpu\",\"saude_memory\",\"saude_temp\"],\"match\":\"any\",\"section\":\"Geral\",\"help\":\"• `/status` — resumo geral da rede\"},{\"id\":\"bgp\",\"command\":\"bgp\",\"canonical\":\"/bgp\",\"aliases\":[\"/bgp\",\"/status bgp\"],\"capabilities\":[\"bgp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/bgp` — sessões BGP\"},{\"id\":\"bng\",\"command\":\"bng\",\"canonical\":\"/bng\",\"aliases\":[\"/bng\",\"/status bng\"],\"capabilities\":[\"bng\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/bng` — clientes PPPoE\"},{\"id\":\"cgnat\",\"command\":\"cgnat\",\"canonical\":\"/cgnat\",\"aliases\":[\"/cgnat\",\"/status cgnat\"],\"capabilities\":[\"cgnat\",\"consumo\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/cgnat` — links / consumo\"},{\"id\":\"consumo\",\"command\":\"consumo\",\"canonical\":\"/consumo\",\"aliases\":[\"/consumo\",\"/status consumo\"],\"pattern\":\"^/(?:status )?consumo(?: (atual|ontem))?(?: (\\\\d+)\\\\s*([hd]))?$\",\"capabilities\":[\"consumo\"],\"match\":\"any\",\"section\":\"Consumo\",\"helpLines\":[\"• `/consumo` — texto + gráficos agora e ontem\",\"• `/consumo atual` — gráfico atual\",\"• `/consumo ontem` — gráfico de ontem\",\"• `/consumo atual 3h` — janela personalizada\"]},{\"id\":\"saude\",\"command\":\"saude\",\"canonical\":\"/saude\",\"aliases\":[\"/saude\",\"/status saude\"],\"pattern\":\"^/(?:status )?saude(?: (cpu|mem|memoria|memory|temp|temperatura))?(?: (atual|ontem))?(?: (\\\\d+)\\\\s*([hd]))?$\",\"capabilities\":[\"saude_cpu\",\"saude_memory\",\"saude_temp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/saude` — saúde dos equipamentos\"},{\"id\":\"saude_cpu\",\"command\":\"saude_atual\",\"canonical\":\"/saude cpu atual\",\"capabilities\":[\"saude_cpu\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude cpu atual` — gráfico de CPU\",\"• `/saude cpu ontem 3h` — histórico de CPU\"]},{\"id\":\"saude_memory\",\"command\":\"saude_atual\",\"canonical\":\"/saude mem atual\",\"capabilities\":[\"saude_memory\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude mem atual` — gráfico de memória\",\"• `/saude mem ontem 3h` — histórico de memória\"]},{\"id\":\"saude_temp\",\"command\":\"saude_atual\",\"canonical\":\"/saude temp atual\",\"capabilities\":[\"saude_temp\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude temp atual` — gráfico de temperatura\",\"• `/saude temp ontem 3h` — histórico de temperatura\"]},{\"id\":\"sfp\",\"command\":\"sfp\",\"canonical\":\"/sfp\",\"aliases\":[\"/sfp\",\"/status sfp\"],\"capabilities\":[\"sfp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/sfp` — potência óptica\"},{\"id\":\"ptp\",\"command\":\"ptp\",\"canonical\":\"/ptp\",\"aliases\":[\"/ptp\",\"/status ptp\"],\"capabilities\":[\"ptp\",\"sfp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/ptp` — rádios / enlace\"},{\"id\":\"ping\",\"command\":\"ping\",\"canonical\":\"/ping\",\"aliases\":[\"/ping\",\"/status ping\"],\"capabilities\":[\"ping\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/ping` — latência e perda\"}];\nconst body = $input.all()[0].json.body || $input.all()[0].json;\nconst text =\n  body.data?.message?.conversation ||\n  body.data?.message?.extendedTextMessage?.text ||\n  body.message?.conversation ||\n  '';\nconst remoteJid = body.data?.key?.remoteJid || body.key?.remoteJid || body.remoteJid || 'unknown';\nconst messageKey = body.data?.key || body.key || null;\nconst messagePayload = body.data?.message || body.message || null;\nconst raw_text = text.trim().toLowerCase().replace(/\\s+/g, ' ');\n\nconst DEFAULT_CONSUMO_WINDOW_HOURS = 6;\nconst MIN_CONSUMO_WINDOW_HOURS = 1;\nconst MAX_CONSUMO_WINDOW_HOURS = 48;\n\nfunction formatConsumoWindowLabel(hours) {\n  const h = Number(hours) || DEFAULT_CONSUMO_WINDOW_HOURS;\n  if (h === 24) return '1 dia';\n  if (h % 24 === 0) {\n    const days = h / 24;\n    return days === 1 ? '1 dia' : `${days} dias`;\n  }\n  return h === 1 ? '1 hora' : `${h} horas`;\n}\n\nfunction normalizeConsumoWindowHours(value, unit) {\n  if (value === undefined || value === null || value === '') {\n    return DEFAULT_CONSUMO_WINDOW_HOURS;\n  }\n  const n = Number(value);\n  if (!Number.isFinite(n) || n <= 0) return DEFAULT_CONSUMO_WINDOW_HOURS;\n  const hours = unit === 'd' ? n * 24 : n;\n  if (hours < MIN_CONSUMO_WINDOW_HOURS || hours > MAX_CONSUMO_WINDOW_HOURS) {\n    return DEFAULT_CONSUMO_WINDOW_HOURS;\n  }\n  return Math.round(hours);\n}\n\n// /consumo [atual|ontem] [Nh|Nd]\n// /saude [<métrica>] [atual|ontem] [Nh|Nd] — charts só com métrica + atual|ontem\n// ex.: /saude cpu atual 3h, /status consumo ontem 1d\nconst consumoMatch = raw_text.match(new RegExp(COMMAND_CATALOG.find((entry) => entry.id === 'consumo').pattern));\nconst saudeMatch = raw_text.match(new RegExp(COMMAND_CATALOG.find((entry) => entry.id === 'saude').pattern));\n\nfunction normalizeSaudeMetric(raw) {\n  const s = String(raw || '').toLowerCase().trim();\n  if (s === 'cpu') return 'cpu';\n  if (s === 'mem' || s === 'memoria' || s === 'memory') return 'memory';\n  if (s === 'temp' || s === 'temperatura' || s === 'temperature') return 'temp';\n  return null;\n}\n\nlet command = null;\nlet chartWindowHours = DEFAULT_CONSUMO_WINDOW_HOURS;\nlet chartWindowLabel = formatConsumoWindowLabel(DEFAULT_CONSUMO_WINDOW_HOURS);\nlet saudeMetric = null;\n\nif (consumoMatch) {\n  const mode = consumoMatch[1] || null;\n  if (mode === 'atual') command = 'consumo_atual';\n  else if (mode === 'ontem') command = 'consumo_ontem';\n  else command = 'consumo';\n  chartWindowHours = normalizeConsumoWindowHours(consumoMatch[2], consumoMatch[3]);\n  chartWindowLabel = formatConsumoWindowLabel(chartWindowHours);\n} else if (saudeMatch) {\n  saudeMetric = normalizeSaudeMetric(saudeMatch[1]);\n  const mode = saudeMatch[2] || null;\n  if (mode === 'atual') command = 'saude_atual';\n  else if (mode === 'ontem') command = 'saude_ontem';\n  else command = 'saude';\n  chartWindowHours = normalizeConsumoWindowHours(saudeMatch[3], saudeMatch[4]);\n  chartWindowLabel = formatConsumoWindowLabel(chartWindowHours);\n} else {\n  const definition = COMMAND_CATALOG.find((entry) => (entry.aliases || []).includes(raw_text));\n  command = definition?.command || null;\n}\n\nif (!command) return [];\n\nconst instance = body.instance || '';\n\nconst payload = {\n  text: raw_text,\n  command,\n  remoteJid,\n  messageKey,\n  messagePayload,\n  instance,\n  evo_apikey: body.apikey || '',\n  raw_body: body,\n};\n\nconst parsedDefinition = COMMAND_CATALOG.find((entry) => (\n  entry.command === command &&\n  !entry.id.startsWith('saude_')\n));\npayload.commandCanonical = parsedDefinition?.canonical || raw_text;\n\nconst chartWindowCommands = new Set([\n  'consumo',\n  'consumo_atual',\n  'consumo_ontem',\n  'saude',\n  'saude_atual',\n  'saude_ontem',\n]);\nif (chartWindowCommands.has(command)) {\n  payload.chartWindowHours = chartWindowHours;\n  payload.chartWindowLabel = chartWindowLabel;\n  // aliases legados usados no Format Response de /consumo\n  payload.consumoWindowHours = chartWindowHours;\n  payload.consumoWindowLabel = chartWindowLabel;\n}\nif (saudeMetric && (command === 'saude_atual' || command === 'saude_ontem' || command === 'saude')) {\n  payload.saudeMetric = saudeMetric;\n}\n\nreturn [{ json: payload }];"
       },
       "id": "parse-command",
       "name": "Parse Incoming Command",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        -880,
-        80
+        -960,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const conf = $input.first().json || {};\nreturn [{\n  json: {\n    queue_payload: {\n      text: conf.text,\n      command: conf.command,\n      commandCanonical: conf.commandCanonical,\n      remoteJid: conf.remoteJid,\n      messageKey: conf.messageKey,\n      messagePayload: conf.messagePayload,\n      instance: conf.instance,\n      chartWindowHours: conf.chartWindowHours,\n      chartWindowLabel: conf.chartWindowLabel,\n      consumoWindowHours: conf.consumoWindowHours,\n      consumoWindowLabel: conf.consumoWindowLabel,\n      saudeMetric: conf.saudeMetric,\n      receivedAt: Date.now(),\n    },\n  },\n}];"
+      },
+      "id": "build-queue-payload",
+      "name": "Build Queue Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -680,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env[\"QUEUE_COORDINATOR_URL\"] || 'http://queue-coordinator:8080').replace(/\\/$/, '') + '/v1/jobs' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Queue-Token",
+              "value": "={{ $env[\"QUEUE_COORDINATOR_TOKEN\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.queue_payload) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "enqueue-command",
+      "name": "Enqueue Command",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -400,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "queue-full-condition",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "queue_full",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "queue-full",
+      "name": "Queue Full?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -120,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const conf = $('Parse Incoming Command').first().json || {};\nreturn [{\n  json: {\n    remoteJid: conf.remoteJid,\n    instance: conf.instance,\n    text_to_send: 'Há muitos comandos aguardando para este grupo. Tente novamente em alguns minutos.',\n  },\n}];"
+      },
+      "id": "format-queue-full",
+      "name": "Format Queue Full",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env[\"EVOLUTION_API_URL\"] || 'http://evolution-api:8080').replace(/\\/$/, '') + '/message/sendText/' + $json.instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env[\"EVOLUTION_API_KEY\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.remoteJid, text: $json.text_to_send, delay: 0, linkPreview: false }) }}",
+        "options": {}
+      },
+      "id": "send-queue-full",
+      "name": "Send Queue Full to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        440,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zabbix-whatsapp-zerotouch-queue-worker",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "queue-worker-webhook",
+      "name": "Queue Worker Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -1240,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst token = String(input.headers?.['x-queue-token'] || '');\nconst expected = String($env.QUEUE_COORDINATOR_TOKEN || '');\nif (!expected || token !== expected) throw new Error('Worker interno não autorizado.');\nreturn [{ json: input }];"
+      },
+      "id": "validate-queue-worker",
+      "name": "Validate Queue Worker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body || input;\nconst context = body.commandContext || {};\nif (!body.jobId || !context.remoteJid || !context.command) {\n  throw new Error('Payload interno da fila inválido.');\n}\nreturn [{\n  json: {\n    ...context,\n    evo_apikey: '',\n    queueJobId: body.jobId,\n    queueAttempt: Number(body.attempt || 1),\n  },\n}];"
+      },
+      "id": "runtime-command-context",
+      "name": "Runtime Command Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -680,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-help",
+              "leftValue": "={{ $json.command }}",
+              "rightValue": "help",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "is-help-command",
+      "name": "Is Help Command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const COMMAND_CATALOG = [{\"id\":\"help\",\"command\":\"help\",\"canonical\":\"/ajuda\",\"aliases\":[\"/ajuda\",\"/help\",\"/comandos\"],\"section\":\"Geral\",\"help\":\"• `/ajuda` — lista de comandos disponíveis\",\"always\":true},{\"id\":\"status\",\"command\":\"all\",\"canonical\":\"/status\",\"aliases\":[\"/status\"],\"capabilities\":[\"bgp\",\"bng\",\"consumo\",\"saude_cpu\",\"saude_memory\",\"saude_temp\"],\"match\":\"any\",\"section\":\"Geral\",\"help\":\"• `/status` — resumo geral da rede\"},{\"id\":\"bgp\",\"command\":\"bgp\",\"canonical\":\"/bgp\",\"aliases\":[\"/bgp\",\"/status bgp\"],\"capabilities\":[\"bgp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/bgp` — sessões BGP\"},{\"id\":\"bng\",\"command\":\"bng\",\"canonical\":\"/bng\",\"aliases\":[\"/bng\",\"/status bng\"],\"capabilities\":[\"bng\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/bng` — clientes PPPoE\"},{\"id\":\"cgnat\",\"command\":\"cgnat\",\"canonical\":\"/cgnat\",\"aliases\":[\"/cgnat\",\"/status cgnat\"],\"capabilities\":[\"cgnat\",\"consumo\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/cgnat` — links / consumo\"},{\"id\":\"consumo\",\"command\":\"consumo\",\"canonical\":\"/consumo\",\"aliases\":[\"/consumo\",\"/status consumo\"],\"pattern\":\"^/(?:status )?consumo(?: (atual|ontem))?(?: (\\\\d+)\\\\s*([hd]))?$\",\"capabilities\":[\"consumo\"],\"match\":\"any\",\"section\":\"Consumo\",\"helpLines\":[\"• `/consumo` — texto + gráficos agora e ontem\",\"• `/consumo atual` — gráfico atual\",\"• `/consumo ontem` — gráfico de ontem\",\"• `/consumo atual 3h` — janela personalizada\"]},{\"id\":\"saude\",\"command\":\"saude\",\"canonical\":\"/saude\",\"aliases\":[\"/saude\",\"/status saude\"],\"pattern\":\"^/(?:status )?saude(?: (cpu|mem|memoria|memory|temp|temperatura))?(?: (atual|ontem))?(?: (\\\\d+)\\\\s*([hd]))?$\",\"capabilities\":[\"saude_cpu\",\"saude_memory\",\"saude_temp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/saude` — saúde dos equipamentos\"},{\"id\":\"saude_cpu\",\"command\":\"saude_atual\",\"canonical\":\"/saude cpu atual\",\"capabilities\":[\"saude_cpu\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude cpu atual` — gráfico de CPU\",\"• `/saude cpu ontem 3h` — histórico de CPU\"]},{\"id\":\"saude_memory\",\"command\":\"saude_atual\",\"canonical\":\"/saude mem atual\",\"capabilities\":[\"saude_memory\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude mem atual` — gráfico de memória\",\"• `/saude mem ontem 3h` — histórico de memória\"]},{\"id\":\"saude_temp\",\"command\":\"saude_atual\",\"canonical\":\"/saude temp atual\",\"capabilities\":[\"saude_temp\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude temp atual` — gráfico de temperatura\",\"• `/saude temp ontem 3h` — histórico de temperatura\"]},{\"id\":\"sfp\",\"command\":\"sfp\",\"canonical\":\"/sfp\",\"aliases\":[\"/sfp\",\"/status sfp\"],\"capabilities\":[\"sfp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/sfp` — potência óptica\"},{\"id\":\"ptp\",\"command\":\"ptp\",\"canonical\":\"/ptp\",\"aliases\":[\"/ptp\",\"/status ptp\"],\"capabilities\":[\"ptp\",\"sfp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/ptp` — rádios / enlace\"},{\"id\":\"ping\",\"command\":\"ping\",\"canonical\":\"/ping\",\"aliases\":[\"/ping\",\"/status ping\"],\"capabilities\":[\"ping\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/ping` — latência e perda\"}];\nconst conf = $input.first().json || {};\nconst available = new Set(conf.availableCommands || []);\nconst sections = ['Geral', 'Operação', 'Consumo', 'Saúde'];\nconst lines = ['*Monitoramento — comandos*'];\n\nfor (const section of sections) {\n  const sectionLines = COMMAND_CATALOG\n    .filter((entry) => entry.section === section && available.has(entry.id))\n    .flatMap((entry) => entry.helpLines || (entry.help ? [entry.help] : []));\n  if (sectionLines.length === 0) continue;\n  lines.push('', `*${section}*`, ...sectionLines);\n}\n\nlines.push('', '_Dica: `/help` e `/comandos` também abrem esta lista._');\nconst text_to_send = lines.join('\\n');\n\nreturn [{\n  json: {\n    text_to_send,\n    remoteJid: conf.remoteJid,\n    instance: conf.instance || '',\n    evo_apikey: conf.evo_apikey || '',\n    command: 'help',\n  },\n}];"
+      },
+      "id": "format-help",
+      "name": "Format Help",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env[\"EVOLUTION_API_URL\"] || 'http://evolution-api:8080').replace(/\\/$/, '') + '/message/sendText/' + $json.instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.evo_apikey || $env[\"EVOLUTION_API_KEY\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  number: $json.remoteJid,\n  text: $json.text_to_send,\n  delay: 0,\n  quoted: $('Runtime Command Context').first().json.messageKey\n    ? {\n        key: $('Runtime Command Context').first().json.messageKey,\n        message: $('Runtime Command Context').first().json.messagePayload || undefined\n      }\n    : undefined,\n  linkPreview: false\n}) }}",
+        "options": {}
+      },
+      "id": "send-help-whatsapp",
+      "name": "Send Help to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1520,
+        -340
       ]
     },
     {
@@ -67,13 +384,13 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        -640,
-        80
+        -560,
+        -120
       ]
     },
     {
       "parameters": {
-        "jsCode": "return [{\n  json: $('Parse Incoming Command').first().json,\n}];"
+        "jsCode": "return [{\n  json: $('Runtime Command Context').first().json,\n}];"
       },
       "id": "restore-parsed-input",
       "name": "Restore Parsed Input",
@@ -81,7 +398,7 @@
       "typeVersion": 2,
       "position": [
         -400,
-        80
+        -240
       ]
     },
     {
@@ -109,8 +426,8 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        -160,
-        -40
+        -120,
+        -300
       ]
     },
     {
@@ -138,8 +455,8 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        -160,
-        200
+        -120,
+        -60
       ]
     },
     {
@@ -169,22 +486,56 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        80,
-        -40
+        160,
+        -300
       ]
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const row = $json;\nconst conf = $('Parse Incoming Command').first().json;\nconst cache = JSON.parse(row.cacheJson);\n\nreturn {\n  ...conf,\n  cache,\n};"
+        "jsCode": "const CACHE_SCHEMA_VERSION = 2;\nconst row = $json;\nconst conf = $('Runtime Command Context').first().json;\nconst cache = JSON.parse(row.cacheJson);\n\nreturn {\n  ...conf,\n  cache,\n  cacheIsCurrent: Number(cache.cacheSchemaVersion) === CACHE_SCHEMA_VERSION,\n};"
       },
       "id": "normalize-cached-client",
       "name": "Normalize Cached Client",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        320,
-        -40
+        440,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cache-current",
+              "leftValue": "={{ $json.cacheIsCurrent }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cache-schema-current",
+      "name": "Cache Schema Current?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        600,
+        -300
       ]
     },
     {
@@ -201,36 +552,96 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.1,
       "position": [
-        80,
-        200
+        160,
+        -60
       ]
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const row = $json;\nconst conf = $('Parse Incoming Command').first().json;\nconst cache = row.cacheJson ? JSON.parse(row.cacheJson) : row.cache;\n\nif (!cache) {\n  throw new Error(`Discovery pontual não retornou cache para ${conf.remoteJid}.`);\n}\n\nreturn {\n  ...conf,\n  cache,\n};"
+        "jsCode": "const CACHE_SCHEMA_VERSION = 2;\nconst row = $json;\nconst conf = $('Runtime Command Context').first().json;\nconst cache = row.cacheJson ? JSON.parse(row.cacheJson) : row.cache;\n\nif (!cache) {\n  throw new Error(`Discovery pontual não retornou cache para ${conf.remoteJid}.`);\n}\n\nif (Number(cache.cacheSchemaVersion) !== CACHE_SCHEMA_VERSION) {\n  throw new Error(`Discovery pontual retornou cache incompatível para ${conf.remoteJid}.`);\n}\n\nreturn {\n  ...conf,\n  cache,\n};"
       },
       "id": "normalize-sync-result",
       "name": "Normalize Sync Result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        320,
-        200
+        440,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const COMMAND_CATALOG = [{\"id\":\"help\",\"command\":\"help\",\"canonical\":\"/ajuda\",\"aliases\":[\"/ajuda\",\"/help\",\"/comandos\"],\"section\":\"Geral\",\"help\":\"• `/ajuda` — lista de comandos disponíveis\",\"always\":true},{\"id\":\"status\",\"command\":\"all\",\"canonical\":\"/status\",\"aliases\":[\"/status\"],\"capabilities\":[\"bgp\",\"bng\",\"consumo\",\"saude_cpu\",\"saude_memory\",\"saude_temp\"],\"match\":\"any\",\"section\":\"Geral\",\"help\":\"• `/status` — resumo geral da rede\"},{\"id\":\"bgp\",\"command\":\"bgp\",\"canonical\":\"/bgp\",\"aliases\":[\"/bgp\",\"/status bgp\"],\"capabilities\":[\"bgp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/bgp` — sessões BGP\"},{\"id\":\"bng\",\"command\":\"bng\",\"canonical\":\"/bng\",\"aliases\":[\"/bng\",\"/status bng\"],\"capabilities\":[\"bng\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/bng` — clientes PPPoE\"},{\"id\":\"cgnat\",\"command\":\"cgnat\",\"canonical\":\"/cgnat\",\"aliases\":[\"/cgnat\",\"/status cgnat\"],\"capabilities\":[\"cgnat\",\"consumo\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/cgnat` — links / consumo\"},{\"id\":\"consumo\",\"command\":\"consumo\",\"canonical\":\"/consumo\",\"aliases\":[\"/consumo\",\"/status consumo\"],\"pattern\":\"^/(?:status )?consumo(?: (atual|ontem))?(?: (\\\\d+)\\\\s*([hd]))?$\",\"capabilities\":[\"consumo\"],\"match\":\"any\",\"section\":\"Consumo\",\"helpLines\":[\"• `/consumo` — texto + gráficos agora e ontem\",\"• `/consumo atual` — gráfico atual\",\"• `/consumo ontem` — gráfico de ontem\",\"• `/consumo atual 3h` — janela personalizada\"]},{\"id\":\"saude\",\"command\":\"saude\",\"canonical\":\"/saude\",\"aliases\":[\"/saude\",\"/status saude\"],\"pattern\":\"^/(?:status )?saude(?: (cpu|mem|memoria|memory|temp|temperatura))?(?: (atual|ontem))?(?: (\\\\d+)\\\\s*([hd]))?$\",\"capabilities\":[\"saude_cpu\",\"saude_memory\",\"saude_temp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/saude` — saúde dos equipamentos\"},{\"id\":\"saude_cpu\",\"command\":\"saude_atual\",\"canonical\":\"/saude cpu atual\",\"capabilities\":[\"saude_cpu\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude cpu atual` — gráfico de CPU\",\"• `/saude cpu ontem 3h` — histórico de CPU\"]},{\"id\":\"saude_memory\",\"command\":\"saude_atual\",\"canonical\":\"/saude mem atual\",\"capabilities\":[\"saude_memory\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude mem atual` — gráfico de memória\",\"• `/saude mem ontem 3h` — histórico de memória\"]},{\"id\":\"saude_temp\",\"command\":\"saude_atual\",\"canonical\":\"/saude temp atual\",\"capabilities\":[\"saude_temp\"],\"match\":\"any\",\"section\":\"Saúde\",\"helpLines\":[\"• `/saude temp atual` — gráfico de temperatura\",\"• `/saude temp ontem 3h` — histórico de temperatura\"]},{\"id\":\"sfp\",\"command\":\"sfp\",\"canonical\":\"/sfp\",\"aliases\":[\"/sfp\",\"/status sfp\"],\"capabilities\":[\"sfp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/sfp` — potência óptica\"},{\"id\":\"ptp\",\"command\":\"ptp\",\"canonical\":\"/ptp\",\"aliases\":[\"/ptp\",\"/status ptp\"],\"capabilities\":[\"ptp\",\"sfp\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/ptp` — rádios / enlace\"},{\"id\":\"ping\",\"command\":\"ping\",\"canonical\":\"/ping\",\"aliases\":[\"/ping\",\"/status ping\"],\"capabilities\":[\"ping\"],\"match\":\"any\",\"section\":\"Operação\",\"help\":\"• `/ping` — latência e perda\"}];\nconst conf = $input.first().json || {};\nconst cache = conf.cache || {};\nconst availableCapabilities = Object.entries(cache.hostidsByCapability || {})\n  .filter(([, hostids]) => Array.isArray(hostids) && hostids.length > 0)\n  .map(([capability]) => capability);\nconst availableSet = new Set(availableCapabilities);\n\nfunction isAvailable(definition) {\n  if (definition.always) return true;\n  const required = definition.capabilities || [];\n  if (required.length === 0) return true;\n  return definition.match === 'all'\n    ? required.every((capability) => availableSet.has(capability))\n    : required.some((capability) => availableSet.has(capability));\n}\n\nlet requestedDefinition;\nconst cmd = String(conf.command || '');\nif (cmd.startsWith('saude') && conf.saudeMetric) {\n  requestedDefinition = COMMAND_CATALOG.find((entry) => entry.id === `saude_${conf.saudeMetric}`);\n} else if (cmd === 'consumo_atual' || cmd === 'consumo_ontem') {\n  // Parse usa consumo_atual|consumo_ontem; catálogo só tem id 'consumo'\n  requestedDefinition = COMMAND_CATALOG.find((entry) => entry.id === 'consumo');\n} else {\n  requestedDefinition = COMMAND_CATALOG.find((entry) => (\n    entry.command === conf.command && !entry.id.startsWith('saude_')\n  ));\n}\n\nconst availableCommands = COMMAND_CATALOG.filter(isAvailable).map((entry) => entry.id);\nconst requestedCapabilities = requestedDefinition?.capabilities || [];\nconst requiredCapabilities = requestedCapabilities.filter((capability) => availableSet.has(capability));\n\nreturn [{\n  json: {\n    ...conf,\n    availableCapabilities,\n    availableCommands,\n    commandAvailable: Boolean(requestedDefinition && isAvailable(requestedDefinition)),\n    commandCanonical: requestedDefinition?.canonical || conf.commandCanonical || conf.text,\n    requiredCapabilities,\n  },\n}];"
+      },
+      "id": "resolve-available-commands",
+      "name": "Resolve Available Commands",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "command-available",
+              "leftValue": "={{ $json.commandAvailable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "is-command-available",
+      "name": "Is Command Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const conf = $input.first().json || {};\nconst canonical = conf.commandCanonical || conf.text || '/ajuda';\nreturn [{\n  json: {\n    ...conf,\n    text_to_send: `O comando \\`${canonical}\\` não está disponível para este grupo.\\n\\nUse \\`/ajuda\\` para consultar os comandos disponíveis.`,\n  },\n}];"
+      },
+      "id": "format-unavailable-command",
+      "name": "Format Unavailable Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        -60
       ]
     },
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const commandCapabilities = {\n  bgp: ['bgp'],\n  bng: ['bng'],\n  cgnat: ['cgnat', 'consumo'],\n  consumo: ['consumo'],\n  saude: ['saude'],\n  sfp: ['sfp'],\n  ptp: ['ptp', 'sfp'],\n  ping: ['ping'],\n  all: ['bgp', 'bng', 'consumo', 'cgnat', 'saude', 'sfp', 'ptp', 'ping'],\n};\n\nconst capabilityKeys = {\n  bgp: ['bgp.session.state', 'bgp.session.rcvd', 'rosv7.bgp.session.state', 'rosv7.bgp.session.rcvd'],\n  bng: ['mikrotik.pppoe.total.connections', 'pppoe.service.[', 'rosv7.pppoe.total.connections', 'rosv7.pppoe.service.active['],\n  cgnat: ['net.if.in[', 'net.if.out['],\n  consumo: ['net.if.in[', 'net.if.out['],\n  saude: ['system.cpu.util[', 'vm.memory.util[', 'sensor.temp.value['],\n  sfp: ['sfp.rx[', 'sfp.tx[', 'sfp.[rx.', 'sfp.[tx.', 'rosv7.sfp.rx[', 'rosv7.sfp.tx['],\n  ptp: ['mimosa.radio.signal', 'ubntStaSignal[', 'signal'],\n  ping: ['remote.ping.loss[', 'remote.ping.rtt[', 'rosv7.remote.ping.loss[', 'rosv7.remote.ping.rtt['],\n};\n\nreturn $input.all().flatMap((input) => {\n  const conf = input.json;\n  const cache = conf.cache;\n  const wantedCapabilities = commandCapabilities[conf.command] || [];\n  const hostids = new Set();\n  const searchKeys = new Set();\n\n  for (const capability of wantedCapabilities) {\n    for (const hostid of cache.hostidsByCapability?.[capability] || []) {\n      hostids.add(hostid);\n    }\n    for (const key of capabilityKeys[capability] || []) {\n      searchKeys.add(key);\n    }\n  }\n\n  if (hostids.size === 0 || searchKeys.size === 0) return [];\n\n  return [{\n    json: {\n      ...conf,\n      nome_empresa: cache.clientName,\n      equipamento: cache.hostgroupName,\n      zabbix_params: {\n        output: ['itemid', 'name', 'lastvalue', 'key_', 'value_type'],\n        selectHosts: ['hostid', 'name'],\n        hostids: [...hostids],\n        search: { key_: [...searchKeys] },\n        searchByAny: true,\n      },\n    },\n  }];\n});"
+        "jsCode": "const CAPABILITY_CATALOG = {\"bgp\":{\"searchKeys\":[\"rosv6.bgp.sessions.raw\",\"rosv6.bgp.session.state\",\"rosv6.bgp.session.rcvd\",\"rosv6.bgp.session.uptime\",\"rosv7.bgp.sessions.raw\",\"rosv7.bgp.session.state\",\"rosv7.bgp.session.rcvd\",\"rosv7.bgp.session.uptime\"]},\"bng\":{\"searchKeys\":[\"mikrotik.pppoe.total.connections\",\"pppoe.service.\",\"rosv7.pppoe.total.connections\",\"rosv7.pppoe.service.active[\"]},\"consumo\":{\"searchKeys\":[\"net.if.in[\",\"net.if.out[\"]},\"cgnat\":{\"searchKeys\":[\"net.if.in[\",\"net.if.out[\"]},\"saude_cpu\":{\"searchKeys\":[\"system.cpu.util[\"]},\"saude_memory\":{\"searchKeys\":[\"vm.memory.util[\"]},\"saude_temp\":{\"searchKeys\":[\"sensor.temp.value[\"]},\"sfp\":{\"searchKeys\":[\"sfp.rx[\",\"sfp.tx[\",\"sfp.[rx.\",\"sfp.[tx.\",\"interface.[tx.\",\"rosv7.sfp.rx[\",\"rosv7.sfp.tx[\"]},\"ptp\":{\"searchKeys\":[\"mimosa.radio.signal\",\"ubntStaSignal[\",\"signal\"]},\"ping\":{\"searchKeys\":[\"remote.ping.loss[\",\"remote.ping.rtt[\",\"rosv7.remote.ping.loss[\",\"rosv7.remote.ping.rtt[\"]}};\nconst commandCapabilities = {\n  bgp: ['bgp'],\n  bng: ['bng'],\n  cgnat: ['cgnat', 'consumo'],\n  consumo: ['consumo'],\n  consumo_atual: ['consumo'],\n  consumo_ontem: ['consumo'],\n  saude: ['saude_cpu', 'saude_memory', 'saude_temp'],\n  saude_atual: ['saude_cpu', 'saude_memory', 'saude_temp'],\n  saude_ontem: ['saude_cpu', 'saude_memory', 'saude_temp'],\n  sfp: ['sfp'],\n  ptp: ['ptp', 'sfp'],\n  ping: ['ping'],\n  all: ['bgp', 'bng', 'consumo', 'saude_cpu', 'saude_memory', 'saude_temp'],\n};\n\nconst hostNameCapabilityRules = {\n  bgp: /\\bBGP\\b/i,\n  bng: /\\bBNG\\b/i,\n  cgnat: /(BORDA|\\bCGNAT\\b|\\bCORE\\b)/i,\n};\n\nreturn $input.all().flatMap((input) => {\n  const conf = input.json;\n  const cache = conf.cache;\n  const wantedCapabilities = conf.requiredCapabilities || commandCapabilities[conf.command] || [];\n  const hostids = new Set();\n  const searchKeys = new Set();\n\n  for (const capability of wantedCapabilities) {\n    for (const hostid of cache.hostidsByCapability?.[capability] || []) {\n      hostids.add(hostid);\n    }\n    const hostNameMatcher = hostNameCapabilityRules[capability];\n    if (hostNameMatcher) {\n      for (const host of cache.hosts || []) {\n        if (hostNameMatcher.test(host.name || '')) hostids.add(host.hostid);\n      }\n    }\n    for (const key of CAPABILITY_CATALOG[capability]?.searchKeys || []) {\n      searchKeys.add(key);\n    }\n  }\n\n  if (hostids.size === 0 || searchKeys.size === 0) return [];\n\n  return [{\n    json: {\n      ...conf,\n      nome_empresa: cache.clientName,\n      equipamento: cache.hostgroupName,\n      zabbix_params: {\n        output: ['itemid', 'name', 'lastvalue', 'key_', 'value_type'],\n        selectHosts: ['hostid', 'name'],\n        hostids: [...hostids],\n        filter: { status: '0' },\n        search: { key_: [...searchKeys] },\n        searchByAny: true,\n        limit: 10000,\n      },\n    },\n  }];\n});"
       },
       "id": "build-items-query",
       "name": "Build Zabbix Items Query",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        560,
-        80
+        1520,
+        -180
       ]
     },
     {
@@ -260,21 +671,21 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
       "position": [
-        800,
-        80
+        1800,
+        -180
       ]
     },
     {
       "parameters": {
-        "jsCode": "const items = $('Zabbix API - item.get').first().json.result || [];\nconst conf = $('Build Zabbix Items Query').first().json;\n\nconst now = Math.floor(Date.now() / 1000);\nconst targetTs = now - 86400;\nconst windowSeconds = 900;\n\nconst needsConsumptionHistory = ['consumo', 'cgnat', 'all'].includes(conf.command);\nconst consumptionItems = needsConsumptionHistory\n  ? items.filter((item) => (\n      item.itemid &&\n      item.name &&\n      /(?:UPSTREAM|UPLINK)/i.test(item.name) &&\n      item.key_ &&\n      item.key_.startsWith('net.if.in[')\n    ))\n  : [];\n\nconst byHistoryType = {};\n\nfor (const item of consumptionItems) {\n  const historyType = String(item.value_type ?? '0');\n  if (!['0', '3'].includes(historyType)) continue;\n  if (!byHistoryType[historyType]) byHistoryType[historyType] = [];\n  byHistoryType[historyType].push(item.itemid);\n}\n\nreturn ['0', '3'].map((historyType) => {\n  const itemids = [...new Set(byHistoryType[historyType] || [])];\n  return {\n    json: {\n      ...conf,\n      target_ts: targetTs,\n      zabbix_history_params: {\n        output: ['itemid', 'clock', 'value'],\n        history: Number(historyType),\n        itemids: itemids.length > 0 ? itemids : ['0'],\n        time_from: targetTs - windowSeconds,\n        time_till: targetTs + windowSeconds,\n        sortfield: ['itemid', 'clock'],\n        sortorder: 'DESC',\n      },\n    },\n  };\n});"
+        "jsCode": "const items = $('Zabbix API - item.get').first().json.result || [];\nconst conf = $('Build Zabbix Items Query').first().json;\n\nconst now = Math.floor(Date.now() / 1000);\nconst targetTs = now - 86400;\nconst windowSeconds = 900;\n\nconst needsConsumptionHistory = ['consumo', 'cgnat', 'all'].includes(conf.command);\nconst needsSaudeHistory = ['saude', 'saude_atual', 'saude_ontem', 'all'].includes(conf.command);\n\nconst consumptionItems = needsConsumptionHistory\n  ? items.filter((item) => (\n      item.itemid &&\n      item.name &&\n      /(?:UPSTREAM|UPLINK)/i.test(item.name) &&\n      item.key_ &&\n      item.key_.startsWith('net.if.in[')\n    ))\n  : [];\n\n// Memória ~24h: delta no texto de /saude e /status\nconst saudeHistoryItems = needsSaudeHistory\n  ? items.filter((item) => (\n      item.itemid &&\n      item.key_ &&\n      item.key_.startsWith('vm.memory.util[')\n    ))\n  : [];\n\nconst byHistoryType = {};\n\nfor (const item of [...consumptionItems, ...saudeHistoryItems]) {\n  const historyType = String(item.value_type ?? '0');\n  if (!['0', '3'].includes(historyType)) continue;\n  if (!byHistoryType[historyType]) byHistoryType[historyType] = [];\n  byHistoryType[historyType].push(item.itemid);\n}\n\nconst historyTypes = Object.keys(byHistoryType).filter((historyType) => byHistoryType[historyType].length > 0);\nif (historyTypes.length === 0) {\n  return [{\n    json: {\n      ...conf,\n      target_ts: targetTs,\n      zabbix_history_params: {\n        output: ['itemid', 'clock', 'value'],\n        history: 0,\n        itemids: ['0'],\n        time_from: targetTs,\n        time_till: targetTs,\n        limit: 1,\n      },\n    },\n  }];\n}\n\nreturn historyTypes.map((historyType) => {\n  const itemids = [...new Set(byHistoryType[historyType] || [])];\n  return {\n    json: {\n      ...conf,\n      target_ts: targetTs,\n      zabbix_history_params: {\n        output: ['itemid', 'clock', 'value'],\n        history: Number(historyType),\n        itemids,\n        time_from: targetTs - windowSeconds,\n        time_till: targetTs + windowSeconds,\n        sortfield: ['itemid', 'clock'],\n        sortorder: 'DESC',\n      },\n    },\n  };\n});"
       },
       "id": "prepare-history",
       "name": "Prepare History 24h",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1040,
-        80
+        2080,
+        -180
       ]
     },
     {
@@ -304,33 +715,46 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
       "position": [
-        1280,
-        80
+        2360,
+        -180
       ]
     },
     {
       "parameters": {
-        "jsCode": "const items = $('Zabbix API - item.get').first().json.result || [];\nconst conf = $('Build Zabbix Items Query').first().json;\n\nconst historyRows = $input.all().flatMap((entry) => entry.json.result || []);\nconst targetTs = $('Prepare History 24h').first().json.target_ts || (Math.floor(Date.now() / 1000) - 86400);\nconst history24ByItemId = {};\n\nfor (const row of historyRows) {\n  if (!row.itemid || row.value === undefined || row.value === null) continue;\n  const current = history24ByItemId[row.itemid];\n  const rowDistance = Math.abs(Number(row.clock) - targetTs);\n  const currentDistance = current ? Math.abs(Number(current.clock) - targetTs) : Infinity;\n  if (!current || rowDistance < currentDistance) history24ByItemId[row.itemid] = row;\n}\n\nconst data = new Date();\nconst dataStr =\n  data.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) +\n  ' ' +\n  data.toLocaleTimeString('pt-BR', {\n    timeZone: 'America/Sao_Paulo',\n    hour: '2-digit',\n    minute: '2-digit',\n  });\n\nlet msg = `*${conf.nome_empresa} | Monitoramento da Rede*\\n\\n`;\n\nconst sessions = {};\nconst bngs = {};\nconst consumo_in = {};\nconst sfps = {};\nconst saude = {};\nconst pings = {};\nconst minConsumptionGbps = 0.01;\n\nfunction ensureBng(hostName) {\n  const host = hostName || 'BNG';\n  if (!bngs[host]) bngs[host] = { total: null, services: {} };\n  return bngs[host];\n}\n\nfunction cleanPeerName(name) {\n  return String(name || '')\n    .replace(/^(?:UPSTREAM|UPLINK)-/i, '')\n    .replace(/-(?:UPSTREAM|UPLINK)$/i, '')\n    .replace(/^\\[(?:UPSTREAM|UPLINK)\\]\\s*/i, '')\n    .replace(/\\s*\\[(?:UPSTREAM|UPLINK)\\]\\s*/ig, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfor (const item of items) {\n  const hostName = item.hosts && item.hosts.length > 0 ? item.hosts[0].name : '';\n\n  if (item.key_.includes('pppoe.total') || item.key_.includes('mikrotik.pppoe.total.connections')) {\n    ensureBng(hostName).total = item.lastvalue;\n  } else if (item.key_.startsWith('pppoe.service.') || item.key_.startsWith('rosv7.pppoe.service.active[')) {\n    const bng = ensureBng(hostName);\n    let serviceName = item.name || item.key_;\n    const match = item.name.match(/PPPoEs ativos em (.*?) \\(/);\n    if (match) {\n      serviceName = match[1];\n    } else {\n      serviceName = serviceName.replace('PPPoEs ativos em ', '').replace('PPPoE ativos em ', '').trim();\n    }\n    bng.services[serviceName] = item.lastvalue;\n  } else if (/(?:UPSTREAM|UPLINK)/i.test(item.name) && item.key_.startsWith('net.if.in[')) {\n    const parenthesisMatch = item.name.match(/\\(([^)]*(?:UPSTREAM|UPLINK)[^)]*)\\)/i);\n    const markerMatch = item.name.match(/(?:UPSTREAM|UPLINK)-([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+)-(?:UPSTREAM|UPLINK)/i);\n    const peerName = parenthesisMatch?.[1] || (markerMatch ? (markerMatch[1] || markerMatch[2]) : item.name);\n    if (peerName) {\n      const pName = peerName.toUpperCase();\n      if (!pName.includes('V6') && !pName.includes('CGNAT')) {\n        const currentGbps = Number(item.lastvalue) / 1000000000;\n        const historyRow = history24ByItemId[item.itemid];\n        const historyGbps = historyRow ? Number(historyRow.value) / 1000000000 : null;\n        consumo_in[peerName] = { currentGbps, historyGbps };\n      }\n    }\n  } else if (item.key_.startsWith('system.cpu.util[')) {\n    if (!saude[hostName]) saude[hostName] = { cpu: [], mem: null, temp: [] };\n    saude[hostName].cpu.push(Number(item.lastvalue));\n  } else if (item.key_.startsWith('vm.memory.util[')) {\n    if (!saude[hostName]) saude[hostName] = { cpu: [], mem: null, temp: [] };\n    saude[hostName].mem = Number(item.lastvalue);\n  } else if (item.key_.startsWith('sensor.temp.value[')) {\n    if (!saude[hostName]) saude[hostName] = { cpu: [], mem: null, temp: [] };\n    saude[hostName].temp.push(Number(item.lastvalue));\n  } else if (item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('rosv7.sfp.rx[') || item.key_.startsWith('rosv7.sfp.tx[')) {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match) {\n      const rawPortId = match[1];\n      const legacyBracketMatch = rawPortId.match(/^(?:rx|tx)\\.(.+)$/i);\n      const portId = legacyBracketMatch ? legacyBracketMatch[1] : rawPortId;\n      const interfaceMatch = item.name.match(/Interface\\s+(.+?):/i);\n      const powerPrefixMatch = item.name.match(/^(?:RX|TX) Power:\\s*(.+?)(?:\\s+-|$)/i);\n      const aliasMatch = item.name.match(/\\(([^)]+)\\)/);\n      const portName = (interfaceMatch?.[1] || powerPrefixMatch?.[1] || aliasMatch?.[1] || portId).trim();\n      const key = `${portId}_${hostName}`;\n      if (!sfps[key]) sfps[key] = { port: portName, host: hostName, alias: '' };\n      if (portName && sfps[key].port === portId) sfps[key].port = portName;\n      if (item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('rosv7.sfp.rx[')) sfps[key].rx = item.lastvalue;\n      if (item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('rosv7.sfp.tx[')) sfps[key].tx = item.lastvalue;\n      if (aliasMatch && !interfaceMatch && !powerPrefixMatch) sfps[key].alias = aliasMatch[1];\n    }\n  } else if (item.key_.includes('mimosa.radio.signal') || item.key_.startsWith('ubntStaSignal[') || item.name.includes('Sinal')) {\n    if (!sfps.PTP) sfps.PTP = {};\n    sfps.PTP[item.name] = item.lastvalue;\n  } else if (item.key_.startsWith('remote.ping.') || item.key_.startsWith('rosv7.remote.ping.')) {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match) {\n      const peerName = item.name.replace(' - Loss', '').replace(' - RTT', '').replace('Loss', '').replace('RTT', '').trim();\n      const nUpper = peerName.toUpperCase();\n      const is_upstream =\n        nUpper.includes('UPSTREAM') ||\n        nUpper.includes('UPLINK') ||\n        nUpper.includes('BGP') ||\n        nUpper.includes('TRANSITO') ||\n        nUpper.includes('TRÂNSITO') ||\n        nUpper.includes('NORTH') ||\n        nUpper.includes('CENTURY') ||\n        nUpper.includes('ALGAR') ||\n        nUpper.includes('VOGEL') ||\n        nUpper.includes('HOSTFIBER') ||\n        nUpper.includes('IX');\n      const key = `${peerName}_${hostName}`;\n      if (!pings[key]) pings[key] = { name: peerName, host: hostName, is_upstream };\n      if (item.key_.includes('.loss[')) pings[key].loss = item.lastvalue;\n      if (item.key_.includes('.rtt[')) pings[key].rtt = item.lastvalue;\n    }\n  } else {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match && (item.key_.includes('bgp.session') || item.key_.includes('rosv7.bgp.session'))) {\n      const peer = match[1];\n      if (!sessions[peer]) sessions[peer] = {};\n      if (item.key_.includes('state')) sessions[peer].state = item.lastvalue;\n      if (item.key_.includes('rcvd')) sessions[peer].rcvd = item.lastvalue;\n    }\n  }\n}\n\nconst monitoredHosts = [...new Set(\n  items\n    .map((item) => item.hosts && item.hosts.length > 0 ? item.hosts[0].name : '')\n    .filter((host) => /(BORDA|BGP|BNG|CGNAT|CORE)/i.test(host || ''))\n    .filter(Boolean)\n)];\n\nif (monitoredHosts.length > 0) {\n  msg += '*Equipamento monitorado*\\n';\n  for (const host of monitoredHosts) msg += `- \\`${host}\\`\\n`;\n  msg += '\\n';\n}\n\nconst initialMsgLength = msg.length;\n\nif (conf.command === 'saude' || conf.command === 'all') {\n  if (Object.keys(saude).length > 0) {\n    msg += '*Saúde do equipamento*\\n';\n    for (const host in saude) {\n      const h = saude[host];\n      if (Object.keys(saude).length > 1) msg += `Equipamento: \\`${host}\\`\\n`;\n      if (h.cpu.length > 0) {\n        const avgCpu = h.cpu.reduce((a, b) => a + b, 0) / h.cpu.length;\n        msg += `- CPU: \\`${avgCpu.toFixed(1)}%\\`\\n`;\n      }\n      if (h.mem !== null) msg += `- Memória: \\`${h.mem.toFixed(1)}%\\`\\n`;\n      if (h.temp.length > 0) msg += `- Temperatura: \\`${Math.max(...h.temp).toFixed(1)} °C\\`\\n`;\n    }\n    msg += '\\n';\n  }\n}\n\nif (conf.command === 'consumo' || conf.command === 'cgnat' || conf.command === 'all') {\n  const consumoPeers = Object.entries(consumo_in)\n    .filter(([, consumo]) => (Number(consumo.currentGbps) || 0) >= minConsumptionGbps);\n\n  if (consumoPeers.length > 0) {\n    msg += '*Consumo atual*\\n';\n    let total_in = 0;\n    let total_24h = 0;\n    let has_24h = false;\n    for (const [peer, c] of consumoPeers) {\n      const gbps = Number(c.currentGbps) || 0;\n      const gbps24 = c.historyGbps !== null && c.historyGbps !== undefined ? Number(c.historyGbps) : null;\n      total_in += gbps;\n      msg += `- Link: \\`${cleanPeerName(peer)}\\`\\n`;\n      msg += `- Uso atual: \\`${gbps.toFixed(2)} Gbps\\`\\n`;\n      if (gbps24 !== null && !Number.isNaN(gbps24)) {\n        has_24h = true;\n        total_24h += gbps24;\n      }\n    }\n    msg += `- Total em uso: \\`${total_in.toFixed(2)} Gbps\\`\\n\\n`;\n  }\n}\n\nif (conf.command === 'bng' || conf.command === 'all') {\n  let hasBng = false;\n  let bngMsg = '*Clientes conectados agora*\\n';\n  for (const host in bngs) {\n    const bng = bngs[host];\n    let totalClientes = 0;\n    if (bng.total !== null && bng.total !== undefined && Number(bng.total) > 0) {\n      totalClientes = Number(bng.total);\n    } else if (Object.keys(bng.services).length > 0) {\n      totalClientes = Object.values(bng.services).map((v) => Number(v) || 0).reduce((a, b) => a + b, 0);\n    }\n    if (totalClientes > 0) {\n      if (Object.keys(bngs).length > 1) bngMsg += `- Equipamento: \\`${host}\\`\\n`;\n      bngMsg += `- \\`${totalClientes}\\` acessos ativos no momento\\n`;\n      hasBng = true;\n    }\n  }\n  if (hasBng) msg += bngMsg + '\\n';\n}\n\nif (conf.command === 'bgp' || conf.command === 'all') {\n  let hasBgp = false;\n  let bMsg = '*Sessões BGP*\\n';\n  for (const peer in sessions) {\n    const status = sessions[peer].state == '1' ? 'UP' : 'DOWN';\n    bMsg += `- \\`${peer}\\` | Status \\`${status}\\` | Rotas \\`${sessions[peer].rcvd || 0}\\`\\n`;\n    hasBgp = true;\n  }\n  if (hasBgp) msg += bMsg + '\\n';\n}\n\nif (conf.command === 'ping' || conf.command === 'all') {\n  let hasPing = false;\n  let pingMsg = '*Latência e perda*\\n';\n  const pingsPorHost = {};\n  for (const key in pings) {\n    const p = pings[key];\n    if (conf.command === 'all' && !p.is_upstream) continue;\n    const host = p.host || 'Sem host';\n    if (!pingsPorHost[host]) pingsPorHost[host] = [];\n    pingsPorHost[host].push(p);\n  }\n  for (const host in pingsPorHost) {\n    if (Object.keys(pingsPorHost).length > 1) pingMsg += `- Equipamento: \\`${host}\\`\\n`;\n    for (const p of pingsPorHost[host]) {\n      const parts = [];\n      if (p.loss !== undefined && p.loss !== null) parts.push(`Perda: \\`${Number(p.loss).toFixed(0)}%\\``);\n      if (p.rtt !== undefined && p.rtt !== null) parts.push(`Latência: \\`${Number(p.rtt).toFixed(1)} ms\\``);\n      if (parts.length > 0) {\n        pingMsg += `\\`${p.name}\\`\\n`;\n        pingMsg += `- ${parts.join(' | ')}\\n`;\n        hasPing = true;\n      }\n    }\n  }\n  if (hasPing) msg += pingMsg + '\\n';\n}\n\nif (conf.command === 'sfp' || conf.command === 'ptp' || conf.command === 'all') {\n  let enlaceMsg = '*Enlaces ópticos*\\n';\n  const enlacesPorHost = {};\n\n  for (const key in sfps) {\n    if (key === 'PTP') continue;\n    const portData = sfps[key];\n    if (portData.rx !== undefined || portData.tx !== undefined) {\n      const host = portData.host || 'Sem equipamento';\n      if (!enlacesPorHost[host]) enlacesPorHost[host] = [];\n      let interfaceName = portData.port;\n      if (portData.alias) interfaceName += ` (${portData.alias})`;\n      enlacesPorHost[host].push({\n        interfaceName,\n        rx: portData.rx !== undefined && portData.rx !== null ? Number(portData.rx).toFixed(2) : 'N/A',\n        tx: portData.tx !== undefined && portData.tx !== null ? Number(portData.tx).toFixed(2) : 'N/A',\n      });\n    }\n  }\n\n  let hasEnlace = false;\n  for (const host in enlacesPorHost) {\n    let hostMsg = '';\n    const mergedIfaces = {};\n    for (const iface of enlacesPorHost[host]) {\n      if (!mergedIfaces[iface.interfaceName]) {\n        mergedIfaces[iface.interfaceName] = { ...iface };\n        continue;\n      }\n      if (mergedIfaces[iface.interfaceName].rx === 'N/A' && iface.rx !== 'N/A') mergedIfaces[iface.interfaceName].rx = iface.rx;\n      if (mergedIfaces[iface.interfaceName].tx === 'N/A' && iface.tx !== 'N/A') mergedIfaces[iface.interfaceName].tx = iface.tx;\n    }\n    Object.values(mergedIfaces).sort((a, b) => a.interfaceName.localeCompare(b.interfaceName)).forEach((iface) => {\n      const rxNum = Number(iface.rx);\n      const txNum = Number(iface.tx);\n      const hasRealRx = Number.isFinite(rxNum) && rxNum !== 0;\n      const hasRealTx = Number.isFinite(txNum) && txNum !== 0;\n      if (!hasRealRx && !hasRealTx) return;\n      const rxText = hasRealRx ? iface.rx : 'N/A';\n      const txText = hasRealTx ? iface.tx : 'N/A';\n      hostMsg += `- \\`${iface.interfaceName}\\`\\n`;\n      hostMsg += `- RX \\`${rxText} dBm\\` / TX \\`${txText} dBm\\`\\n`;\n    });\n    if (hostMsg) {\n      if (Object.keys(enlacesPorHost).length > 1) enlaceMsg += `Equipamento: \\`${host}\\`\\n`;\n      enlaceMsg += hostMsg;\n      hasEnlace = true;\n    }\n  }\n\n  if (hasEnlace) msg += enlaceMsg + '\\n';\n}\n\nif (msg.length === initialMsgLength) return [];\n\nreturn [{\n  json: {\n    text_to_send: msg.trim(),\n    remoteJid: conf.remoteJid,\n  },\n}];"
+        "jsCode": "const items = $('Zabbix API - item.get').first().json.result || [];\nconst conf = $('Build Zabbix Items Query').first().json;\n\nconst historyRows = $input.all().flatMap((entry) => entry.json.result || []);\nconst targetTs = $('Prepare History 24h').first().json.target_ts || (Math.floor(Date.now() / 1000) - 86400);\nconst history24ByItemId = {};\n\nfor (const row of historyRows) {\n  if (!row.itemid || row.value === undefined || row.value === null) continue;\n  const current = history24ByItemId[row.itemid];\n  const rowDistance = Math.abs(Number(row.clock) - targetTs);\n  const currentDistance = current ? Math.abs(Number(current.clock) - targetTs) : Infinity;\n  if (!current || rowDistance < currentDistance) history24ByItemId[row.itemid] = row;\n}\n\nconst data = new Date();\nconst dataStr =\n  data.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) +\n  ' ' +\n  data.toLocaleTimeString('pt-BR', {\n    timeZone: 'America/Sao_Paulo',\n    hour: '2-digit',\n    minute: '2-digit',\n  });\n\nlet msg = `*${conf.nome_empresa} | Monitoramento da Rede*\\n\\n`;\n\nconst sessions = {};\nconst bngs = {};\nconst consumo_in = {};\nconst sfps = {};\nconst saude = {};\nconst pings = {};\nconst minConsumptionGbps = 0.01;\n\nfunction ensureBng(hostName) {\n  const host = hostName || 'BNG';\n  if (!bngs[host]) bngs[host] = { total: null, services: {} };\n  return bngs[host];\n}\n\nfunction cleanPeerName(name) {\n  return String(name || '')\n    .replace(/^(?:UPSTREAM|UPLINK)-/i, '')\n    .replace(/-(?:UPSTREAM|UPLINK)$/i, '')\n    .replace(/^\\[(?:UPSTREAM|UPLINK)\\]\\s*/i, '')\n    .replace(/\\s*\\[(?:UPSTREAM|UPLINK)\\]\\s*/ig, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction formatUptime(value) {\n  const seconds = Number(value);\n  if (!Number.isFinite(seconds) || seconds <= 0) return '';\n\n  const days = Math.floor(seconds / 86400);\n  const hours = Math.floor((seconds % 86400) / 3600);\n  const minutes = Math.floor((seconds % 3600) / 60);\n\n  const parts = [];\n  if (days > 0) parts.push(`${days}d`);\n  if (hours > 0 || days > 0) parts.push(`${hours}h`);\n  parts.push(`${String(minutes).padStart(2, '0')}m`);\n  return parts.join(' ');\n}\n\nfunction trimFixed(value, decimals) {\n  return Number(value.toFixed(decimals)).toString();\n}\n\nfunction formatBitRateFromGbps(value) {\n  const gbps = Number(value) || 0;\n  const absGbps = Math.abs(gbps);\n  if (absGbps >= 1) return `${trimFixed(gbps, 1)} Gbps`;\n\n  const mbps = gbps * 1000;\n  if (Math.abs(mbps) >= 1) return `${trimFixed(mbps, 0)} Mbps`;\n\n  const kbps = gbps * 1000000;\n  return `${trimFixed(kbps, 0)} Kbps`;\n}\n\nfor (const item of items) {\n  const hostName = item.hosts && item.hosts.length > 0 ? item.hosts[0].name : '';\n\n  if (item.key_ === 'rosv6.bgp.sessions.raw' || item.key_ === 'rosv7.bgp.sessions.raw') {\n    try {\n      const raw = JSON.parse(item.lastvalue || '{}');\n      const rawSessions = Array.isArray(raw) ? raw : (Array.isArray(raw.data) ? raw.data : []);\n      for (const session of rawSessions) {\n        const peer = String(session.SessionName || session.name || session.Name || session.RemoteIP || '').trim();\n        if (!peer) continue;\n        if (!sessions[peer]) sessions[peer] = {};\n        const rawState = session.State ?? session.state ?? session.Established;\n        if (rawState !== undefined) {\n          sessions[peer].state = ['1', 'true', 'established', 'up'].includes(String(rawState).toLowerCase()) ? '1' : '0';\n        }\n        const received = session.PrefixCountReceived ?? session.ReceivedPrefixes ?? session.rcvd;\n        if (received !== undefined) sessions[peer].rcvd = received;\n        const uptime = session.Uptime ?? session.uptime;\n        if (uptime !== undefined) sessions[peer].uptime = uptime;\n      }\n    } catch {\n      // Itens dependentes continuam sendo a fonte quando o raw não for JSON válido.\n    }\n  } else if (item.key_.includes('pppoe.total') || item.key_.includes('mikrotik.pppoe.total.connections')) {\n    ensureBng(hostName).total = item.lastvalue;\n  } else if (item.key_.startsWith('pppoe.service.') || item.key_.startsWith('rosv7.pppoe.service.active[')) {\n    const bng = ensureBng(hostName);\n    let serviceName = item.name || item.key_;\n    const match = item.name.match(/PPPoEs ativos em (.*?) \\(/);\n    if (match) {\n      serviceName = match[1];\n    } else {\n      serviceName = serviceName.replace('PPPoEs ativos em ', '').replace('PPPoE ativos em ', '').trim();\n    }\n    bng.services[serviceName] = item.lastvalue;\n  } else if (/(?:UPSTREAM|UPLINK)/i.test(item.name) && item.key_.startsWith('net.if.in[')) {\n    const parenthesisMatch = item.name.match(/\\(([^)]*(?:UPSTREAM|UPLINK)[^)]*)\\)/i);\n    const markerMatch = item.name.match(/(?:UPSTREAM|UPLINK)-([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+)-(?:UPSTREAM|UPLINK)/i);\n    const peerName = parenthesisMatch?.[1] || (markerMatch ? (markerMatch[1] || markerMatch[2]) : item.name);\n    if (peerName) {\n      const pName = peerName.toUpperCase();\n      if (!pName.includes('V6') && !pName.includes('CGNAT')) {\n        const currentGbps = Number(item.lastvalue) / 1000000000;\n        const historyRow = history24ByItemId[item.itemid];\n        const historyGbps = historyRow ? Number(historyRow.value) / 1000000000 : null;\n        consumo_in[peerName] = {\n          currentGbps,\n          historyGbps,\n          itemid: item.itemid,\n          itemKey: item.key_,\n          hostid: item.hosts?.[0]?.hostid || item.hostid || '',\n          hostName,\n        };\n      }\n    }\n  } else if (item.key_.startsWith('system.cpu.util[')) {\n    const hostid = item.hosts?.[0]?.hostid || item.hostid || '';\n    if (!saude[hostName]) saude[hostName] = { hostid: hostid || '', cpu: [], mem: null, temp: [] };\n    else if (hostid && !saude[hostName].hostid) saude[hostName].hostid = hostid;\n    saude[hostName].cpu.push({\n      itemid: item.itemid ? String(item.itemid) : '',\n      value: Number(item.lastvalue),\n    });\n  } else if (item.key_.startsWith('vm.memory.util[')) {\n    const hostid = item.hosts?.[0]?.hostid || item.hostid || '';\n    if (!saude[hostName]) saude[hostName] = { hostid: hostid || '', cpu: [], mem: null, temp: [] };\n    else if (hostid && !saude[hostName].hostid) saude[hostName].hostid = hostid;\n    saude[hostName].mem = {\n      itemid: item.itemid ? String(item.itemid) : '',\n      value: Number(item.lastvalue),\n    };\n  } else if (item.key_.startsWith('sensor.temp.value[')) {\n    const hostid = item.hosts?.[0]?.hostid || item.hostid || '';\n    if (!saude[hostName]) saude[hostName] = { hostid: hostid || '', cpu: [], mem: null, temp: [] };\n    else if (hostid && !saude[hostName].hostid) saude[hostName].hostid = hostid;\n    saude[hostName].temp.push({\n      itemid: item.itemid ? String(item.itemid) : '',\n      value: Number(item.lastvalue),\n      name: item.name || '',\n    });\n  } else if (item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('interface.[tx.') || item.key_.startsWith('rosv7.sfp.rx[') || item.key_.startsWith('rosv7.sfp.tx[')) {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match) {\n      const rawPortId = match[1];\n      const legacyBracketMatch = rawPortId.match(/^(?:rx|tx)\\.(.+)$/i);\n      const portId = legacyBracketMatch ? legacyBracketMatch[1] : rawPortId;\n      const interfaceMatch = item.name.match(/Interface\\s+(.+?):/i);\n      const powerPrefixMatch = item.name.match(/^(?:RX|TX) Power:\\s*(.+?)(?:\\s+-|$)/i);\n      const aliasMatch = item.name.match(/\\(([^)]+)\\)/);\n      const portName = (interfaceMatch?.[1] || powerPrefixMatch?.[1] || aliasMatch?.[1] || portId).trim();\n      const key = `${portId}_${hostName}`;\n      if (!sfps[key]) sfps[key] = { port: portName, host: hostName, alias: '' };\n      if (portName && sfps[key].port === portId) sfps[key].port = portName;\n      if (item.key_.startsWith('sfp.rx[') || item.key_.startsWith('sfp.[rx.') || item.key_.startsWith('rosv7.sfp.rx[')) sfps[key].rx = item.lastvalue;\n      if (item.key_.startsWith('sfp.tx[') || item.key_.startsWith('sfp.[tx.') || item.key_.startsWith('interface.[tx.') || item.key_.startsWith('rosv7.sfp.tx[')) sfps[key].tx = item.lastvalue;\n      if (aliasMatch && !interfaceMatch && !powerPrefixMatch) sfps[key].alias = aliasMatch[1];\n    }\n  } else if (item.key_.includes('mimosa.radio.signal') || item.key_.startsWith('ubntStaSignal[') || item.name.includes('Sinal')) {\n    if (!sfps.PTP) sfps.PTP = {};\n    sfps.PTP[item.name] = item.lastvalue;\n  } else if (item.key_.startsWith('remote.ping.') || item.key_.startsWith('rosv7.remote.ping.')) {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match) {\n      const peerName = item.name.replace(' - Loss', '').replace(' - RTT', '').replace('Loss', '').replace('RTT', '').trim();\n      const nUpper = peerName.toUpperCase();\n      const is_upstream =\n        nUpper.includes('UPSTREAM') ||\n        nUpper.includes('UPLINK') ||\n        nUpper.includes('BGP') ||\n        nUpper.includes('TRANSITO') ||\n        nUpper.includes('TRÂNSITO') ||\n        nUpper.includes('NORTH') ||\n        nUpper.includes('CENTURY') ||\n        nUpper.includes('ALGAR') ||\n        nUpper.includes('VOGEL') ||\n        nUpper.includes('HOSTFIBER') ||\n        nUpper.includes('IX');\n      const key = `${peerName}_${hostName}`;\n      if (!pings[key]) pings[key] = { name: peerName, host: hostName, is_upstream };\n      if (item.key_.includes('.loss[')) pings[key].loss = item.lastvalue;\n      if (item.key_.includes('.rtt[')) pings[key].rtt = item.lastvalue;\n    }\n  } else {\n    const match = item.key_.match(/\\[(.*?)\\]/);\n    if (match && (item.key_.includes('bgp.session') || item.key_.includes('rosv7.bgp.session'))) {\n      const peer = match[1];\n      if (!sessions[peer]) sessions[peer] = {};\n      if (item.key_.includes('state')) sessions[peer].state = item.lastvalue;\n      if (item.key_.includes('rcvd')) sessions[peer].rcvd = item.lastvalue;\n      if (item.key_.includes('uptime')) sessions[peer].uptime = item.lastvalue;\n    }\n  }\n}\n\nconst monitoredHosts = [...new Set(\n  items\n    .map((item) => item.hosts && item.hosts.length > 0 ? item.hosts[0].name : '')\n    .filter((host) => /(BORDA|BGP|BNG|CGNAT|CORE)/i.test(host || ''))\n    .filter(Boolean)\n)];\n\nif (monitoredHosts.length > 0) {\n  msg += '*Equipamento monitorado*\\n';\n  for (const host of monitoredHosts) msg += `- \\`${host}\\`\\n`;\n  msg += '\\n';\n}\n\nconst initialMsgLength = msg.length;\n\n// Texto de saúde em /saude e /status. Charts só com /saude <métrica> atual|ontem.\nif (conf.command === 'saude' || conf.command === 'all') {\n  const hostNames = Object.keys(saude).sort((a, b) => {\n    const maxCpu = (host) => {\n      const vals = (saude[host].cpu || [])\n        .map((c) => Number(c.value))\n        .filter((v) => Number.isFinite(v));\n      return vals.length ? Math.max(...vals) : -1;\n    };\n    return maxCpu(b) - maxCpu(a) || a.localeCompare(b, 'pt-BR', { sensitivity: 'base' });\n  });\n\n  if (hostNames.length > 0) {\n    msg += '*Saúde do equipamento*\\n';\n    for (const host of hostNames) {\n      const h = saude[host];\n      if (hostNames.length > 1) msg += `Equipamento: \\`${host}\\`\\n`;\n\n      const cpuValues = (h.cpu || [])\n        .map((c) => Number(c.value))\n        .filter((v) => Number.isFinite(v));\n      if (cpuValues.length > 0) {\n        const avgCpu = cpuValues.reduce((a, b) => a + b, 0) / cpuValues.length;\n        const maxCpu = Math.max(...cpuValues);\n        if (cpuValues.length > 1 && maxCpu - avgCpu >= 1) {\n          msg += `- CPU: \\`${avgCpu.toFixed(1)}%\\` (máx core \\`${maxCpu.toFixed(1)}%\\`)\\n`;\n        } else {\n          msg += `- CPU: \\`${avgCpu.toFixed(1)}%\\`\\n`;\n        }\n      }\n\n      if (h.mem && Number.isFinite(Number(h.mem.value))) {\n        const memNow = Number(h.mem.value);\n        let memLine = `- Memória: \\`${memNow.toFixed(1)}%\\``;\n        const historyRow = h.mem.itemid ? history24ByItemId[h.mem.itemid] : null;\n        if (historyRow && historyRow.value !== undefined && historyRow.value !== null) {\n          const mem24 = Number(historyRow.value);\n          if (Number.isFinite(mem24)) {\n            const delta = memNow - mem24;\n            if (Math.abs(delta) >= 0.1) {\n              const arrow = delta > 0 ? '↑' : '↓';\n              memLine += ` (${arrow} ${Math.abs(delta).toFixed(1)} pp vs 24h)`;\n            } else {\n              memLine += ' (estável vs 24h)';\n            }\n          }\n        }\n        msg += `${memLine}\\n`;\n      }\n\n      const tempValues = (h.temp || [])\n        .map((t) => Number(t.value))\n        .filter((v) => Number.isFinite(v));\n      if (tempValues.length > 0) {\n        msg += `- Temperatura: \\`${Math.max(...tempValues).toFixed(1)} °C\\`\\n`;\n      }\n    }\n    msg += '\\n';\n  }\n}\n\n// Anexa item de saida (net.if.out) e hostid para o grafico Network traffic.\nfor (const peer of Object.keys(consumo_in)) {\n  const c = consumo_in[peer];\n  if (!c.itemKey || !c.itemKey.startsWith('net.if.in[')) continue;\n  const outKey = c.itemKey.replace(/^net\\.if\\.in\\[/, 'net.if.out[');\n  const outItem = items.find((item) => {\n    if (item.key_ !== outKey) return false;\n    const itemHost = item.hosts?.[0]?.name || '';\n    return !c.hostName || !itemHost || itemHost === c.hostName;\n  });\n  if (outItem?.itemid) c.itemidOut = outItem.itemid;\n  if (!c.hostid) {\n    c.hostid = outItem?.hosts?.[0]?.hostid || outItem?.hostid || c.hostid || '';\n  }\n  c.itemids = [c.itemid, c.itemidOut].filter(Boolean).map(String);\n}\n\n// Ordem estável por operadora: A (6h) + A (ontem), B (6h) + B (ontem)...\nconst consumoPeers = Object.entries(consumo_in)\n  .filter(([, consumo]) => (Number(consumo.currentGbps) || 0) >= minConsumptionGbps)\n  .sort((a, b) => cleanPeerName(a[0]).localeCompare(cleanPeerName(b[0]), 'pt-BR', { sensitivity: 'base' }));\n\n// Bloco de texto de consumo só no /consumo (e em /cgnat|/status). /consumo atual|ontem = só gráficos.\nconst includeConsumoText = conf.command === 'consumo' || conf.command === 'cgnat' || conf.command === 'all';\nif (includeConsumoText) {\n  if (consumoPeers.length > 0) {\n    msg += '*Consumo atual*\\n';\n    let total_in = 0;\n    let total_24h = 0;\n    let has_24h = false;\n    for (const [peer, c] of consumoPeers) {\n      const gbps = Number(c.currentGbps) || 0;\n      const gbps24 = c.historyGbps !== null && c.historyGbps !== undefined ? Number(c.historyGbps) : null;\n      total_in += gbps;\n      msg += `- Link: \\`${cleanPeerName(peer)}\\`\\n`;\n      msg += `- Uso atual: \\`${formatBitRateFromGbps(gbps)}\\`\\n`;\n      if (gbps24 !== null && !Number.isNaN(gbps24)) {\n        has_24h = true;\n        total_24h += gbps24;\n      }\n    }\n    msg += `- Total em uso: \\`${formatBitRateFromGbps(total_in)}\\`\\n\\n`;\n  }\n}\n\nconst chartWindowsByCommand = {\n  // /consumo: par completo por operadora (agora + ontem)\n  consumo: ['current', 'yesterday'],\n  // só a janela pedida\n  consumo_atual: ['current'],\n  consumo_ontem: ['yesterday'],\n};\n// Bare /saude = só texto. Charts exigem métrica + atual|ontem.\nconst saudeChartWindowsByCommand = {\n  saude_atual: ['current'],\n  saude_ontem: ['yesterday'],\n};\nconst chartWindows = chartWindowsByCommand[conf.command] || [];\nconst saudeChartWindows = saudeChartWindowsByCommand[conf.command] || [];\nconst saudeMetricRaw = String(conf.saudeMetric || '').toLowerCase().trim();\nconst saudeMetric = (\n  saudeMetricRaw === 'cpu' || saudeMetricRaw === 'memory' || saudeMetricRaw === 'temp'\n)\n  ? saudeMetricRaw\n  : null;\n\n// Janela flexível: /consumo|/saude atual 3h → now-3h; ontem → now-(24+N)h .. now-24h\nconst DEFAULT_CONSUMO_WINDOW_HOURS = 6;\nconst MIN_CONSUMO_WINDOW_HOURS = 1;\nconst MAX_CONSUMO_WINDOW_HOURS = 48;\nlet windowHours = Number(conf.chartWindowHours ?? conf.consumoWindowHours);\nif (!Number.isFinite(windowHours) || windowHours < MIN_CONSUMO_WINDOW_HOURS || windowHours > MAX_CONSUMO_WINDOW_HOURS) {\n  windowHours = DEFAULT_CONSUMO_WINDOW_HOURS;\n}\nwindowHours = Math.round(windowHours);\n\nfunction formatConsumoWindowLabel(hours) {\n  const h = Number(hours) || DEFAULT_CONSUMO_WINDOW_HOURS;\n  if (h === 24) return '1 dia';\n  if (h % 24 === 0) {\n    const days = h / 24;\n    return days === 1 ? '1 dia' : `${days} dias`;\n  }\n  return h === 1 ? '1 hora' : `${h} horas`;\n}\n\nconst windowLabel = String(\n  conf.chartWindowLabel || conf.consumoWindowLabel || formatConsumoWindowLabel(windowHours),\n).trim() || formatConsumoWindowLabel(windowHours);\nconst windowFileTag = windowHours === 24 ? '1d' : `${windowHours}h`;\nconst currentFrom = `now-${windowHours}h`;\nconst yesterdayFrom = `now-${24 + windowHours}h`;\nconst yesterdayTo = 'now-24h';\n\nfunction safeFileToken(value, fallback) {\n  return String(value || '')\n    .toLowerCase()\n    .replace(/[^a-z0-9._-]+/g, '-')\n    .replace(/^-+|-+$/g, '') || fallback;\n}\n\nconst charts = [];\nlet sequence = 0;\n\nif (chartWindows.length > 0) {\n  for (const [peer, c] of consumoPeers) {\n    if (!c.itemid) continue;\n    const peerLabel = cleanPeerName(peer);\n    const safePeer = safeFileToken(peerLabel, 'link');\n    const itemids = (Array.isArray(c.itemids) && c.itemids.length > 0)\n      ? c.itemids.map(String)\n      : [String(c.itemid)];\n\n    for (const window of chartWindows) {\n      if (window === 'current') {\n        charts.push({\n          sequence: sequence++,\n          window: 'current',\n          kind: 'traffic',\n          itemid: String(c.itemid),\n          itemids,\n          hostid: c.hostid ? String(c.hostid) : '',\n          peer: peerLabel,\n          hostName: c.hostName || '',\n          from: currentFrom,\n          to: 'now',\n          caption: `Consumo ${peerLabel} — agora (últimas ${windowLabel})`,\n          fileName: `consumo-${safePeer}-${windowFileTag}.png`,\n        });\n      } else if (window === 'yesterday') {\n        charts.push({\n          sequence: sequence++,\n          window: 'yesterday',\n          kind: 'traffic',\n          itemid: String(c.itemid),\n          itemids,\n          hostid: c.hostid ? String(c.hostid) : '',\n          peer: peerLabel,\n          hostName: c.hostName || '',\n          from: yesterdayFrom,\n          to: yesterdayTo,\n          caption: `Consumo ${peerLabel} — ontem no mesmo horário (últimas ${windowLabel})`,\n          fileName: `consumo-${safePeer}-${windowFileTag}-ontem.png`,\n        });\n      }\n    }\n  }\n}\n\n// /saude <métrica> atual|ontem: 1 kind por host. Bare /saude e /status = sem charts.\nif (saudeChartWindows.length > 0 && saudeMetric) {\n  const hostNames = Object.keys(saude).sort((a, b) =>\n    a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }),\n  );\n\n  for (const hostName of hostNames) {\n    const h = saude[hostName];\n    const hostLabel = hostName || 'equipamento';\n    const safeHost = safeFileToken(hostLabel, 'host');\n    const hostid = h.hostid ? String(h.hostid) : '';\n\n    const cpuItemids = (h.cpu || [])\n      .map((c) => c.itemid)\n      .filter(Boolean)\n      .map(String);\n    const memItemid = h.mem?.itemid ? String(h.mem.itemid) : '';\n    let tempPick = null;\n    for (const t of h.temp || []) {\n      if (!t.itemid || !Number.isFinite(Number(t.value))) continue;\n      if (!tempPick || Number(t.value) > Number(tempPick.value)) tempPick = t;\n    }\n\n    const metricSpecs = [];\n    if (saudeMetric === 'cpu' && cpuItemids.length > 0) {\n      metricSpecs.push({\n        kind: 'cpu',\n        label: 'CPU',\n        itemid: cpuItemids[0],\n        itemids: cpuItemids,\n        // Vários cores: 1 PNG multi-item (evita spam de graph prototype por core)\n        preferChartPhp: cpuItemids.length > 1,\n      });\n    }\n    if (saudeMetric === 'memory' && memItemid) {\n      metricSpecs.push({\n        kind: 'memory',\n        label: 'Memória',\n        itemid: memItemid,\n        itemids: [memItemid],\n        preferChartPhp: false,\n      });\n    }\n    if (saudeMetric === 'temp' && tempPick?.itemid) {\n      metricSpecs.push({\n        kind: 'temp',\n        label: 'Temperatura',\n        itemid: String(tempPick.itemid),\n        itemids: [String(tempPick.itemid)],\n        preferChartPhp: false,\n      });\n    }\n\n    for (const metric of metricSpecs) {\n      for (const window of saudeChartWindows) {\n        const isYesterday = window === 'yesterday';\n        charts.push({\n          sequence: sequence++,\n          window,\n          kind: metric.kind,\n          preferChartPhp: Boolean(metric.preferChartPhp),\n          itemid: metric.itemid,\n          itemids: metric.itemids,\n          hostid,\n          peer: hostLabel,\n          hostName,\n          from: isYesterday ? yesterdayFrom : currentFrom,\n          to: isYesterday ? yesterdayTo : 'now',\n          caption: isYesterday\n            ? `Saúde ${hostLabel} — ${metric.label} ontem no mesmo horário (últimas ${windowLabel})`\n            : `Saúde ${hostLabel} — ${metric.label} agora (últimas ${windowLabel})`,\n          fileName: `saude-${safeHost}-${metric.kind}-${windowFileTag}${isYesterday ? '-ontem' : ''}.png`,\n        });\n      }\n    }\n  }\n}\n\nif (conf.command === 'bng' || conf.command === 'all') {\n  let hasBng = false;\n  let bngMsg = '*Clientes conectados agora*\\n';\n  for (const host in bngs) {\n    const bng = bngs[host];\n    let totalClientes = 0;\n    if (bng.total !== null && bng.total !== undefined && Number(bng.total) > 0) {\n      totalClientes = Number(bng.total);\n    } else if (Object.keys(bng.services).length > 0) {\n      totalClientes = Object.values(bng.services).map((v) => Number(v) || 0).reduce((a, b) => a + b, 0);\n    }\n    if (totalClientes > 0) {\n      if (Object.keys(bngs).length > 1) bngMsg += `- Equipamento: \\`${host}\\`\\n`;\n      bngMsg += `- \\`${totalClientes}\\` acessos ativos no momento\\n`;\n      hasBng = true;\n    }\n  }\n  if (hasBng) msg += bngMsg + '\\n';\n}\n\nif (conf.command === 'bgp' || conf.command === 'all') {\n  let hasBgp = false;\n  let bMsg = '*Sessões BGP*\\n';\n  for (const peer in sessions) {\n    const state = sessions[peer].state;\n    if (state === undefined || state === null) continue;\n    const rcvd = Number(sessions[peer].rcvd) || 0;\n    const uptime = formatUptime(sessions[peer].uptime);\n    const status = state == '1' ? 'UP' : 'DOWN';\n    bMsg += `Peer \\`${peer}\\`\\n- Status \\`${status}\\``;\n    if (status === 'UP' && rcvd > 0) bMsg += ` | Rotas \\`${rcvd}\\``;\n    if (status === 'UP' && uptime) bMsg += `\\n- Uptime \\`${uptime}\\``;\n    bMsg += '\\n';\n    hasBgp = true;\n  }\n  if (hasBgp) msg += bMsg + '\\n';\n}\n\nif (conf.command === 'ping' || conf.command === 'all') {\n  let hasPing = false;\n  let pingMsg = '*Latência e perda*\\n';\n  const pingsPorHost = {};\n  for (const key in pings) {\n    const p = pings[key];\n    if (conf.command === 'all' && !p.is_upstream) continue;\n    const host = p.host || 'Sem host';\n    if (!pingsPorHost[host]) pingsPorHost[host] = [];\n    pingsPorHost[host].push(p);\n  }\n  for (const host in pingsPorHost) {\n    if (Object.keys(pingsPorHost).length > 1) pingMsg += `- Equipamento: \\`${host}\\`\\n`;\n    for (const p of pingsPorHost[host]) {\n      const parts = [];\n      if (p.loss !== undefined && p.loss !== null) parts.push(`Perda: \\`${Number(p.loss).toFixed(0)}%\\``);\n      if (p.rtt !== undefined && p.rtt !== null) parts.push(`Latência: \\`${Number(p.rtt).toFixed(1)} ms\\``);\n      if (parts.length > 0) {\n        pingMsg += `\\`${p.name}\\`\\n`;\n        pingMsg += `- ${parts.join(' | ')}\\n`;\n        hasPing = true;\n      }\n    }\n  }\n  if (hasPing) msg += pingMsg + '\\n';\n}\n\nif (conf.command === 'sfp' || conf.command === 'ptp' || conf.command === 'all') {\n  let enlaceMsg = '*Enlaces ópticos*\\n';\n  const enlacesPorHost = {};\n\n  for (const key in sfps) {\n    if (key === 'PTP') continue;\n    const portData = sfps[key];\n    if (portData.rx !== undefined || portData.tx !== undefined) {\n      const host = portData.host || 'Sem equipamento';\n      if (!enlacesPorHost[host]) enlacesPorHost[host] = [];\n      let interfaceName = portData.port;\n      if (portData.alias) interfaceName += ` (${portData.alias})`;\n      enlacesPorHost[host].push({\n        interfaceName,\n        rx: portData.rx !== undefined && portData.rx !== null ? Number(portData.rx).toFixed(2) : 'N/A',\n        tx: portData.tx !== undefined && portData.tx !== null ? Number(portData.tx).toFixed(2) : 'N/A',\n      });\n    }\n  }\n\n  let hasEnlace = false;\n  for (const host in enlacesPorHost) {\n    let hostMsg = '';\n    const mergedIfaces = {};\n    for (const iface of enlacesPorHost[host]) {\n      if (!mergedIfaces[iface.interfaceName]) {\n        mergedIfaces[iface.interfaceName] = { ...iface };\n        continue;\n      }\n      if (mergedIfaces[iface.interfaceName].rx === 'N/A' && iface.rx !== 'N/A') mergedIfaces[iface.interfaceName].rx = iface.rx;\n      if (mergedIfaces[iface.interfaceName].tx === 'N/A' && iface.tx !== 'N/A') mergedIfaces[iface.interfaceName].tx = iface.tx;\n    }\n    Object.values(mergedIfaces).sort((a, b) => a.interfaceName.localeCompare(b.interfaceName)).forEach((iface) => {\n      const rxNum = Number(iface.rx);\n      const txNum = Number(iface.tx);\n      const hasRealRx = Number.isFinite(rxNum) && rxNum !== 0;\n      const hasRealTx = Number.isFinite(txNum) && txNum !== 0;\n      if (!hasRealRx && !hasRealTx) return;\n      const rxText = hasRealRx ? iface.rx : 'N/A';\n      const txText = hasRealTx ? iface.tx : 'N/A';\n      hostMsg += `- \\`${iface.interfaceName}\\`\\n`;\n      hostMsg += `- RX \\`${rxText} dBm\\` / TX \\`${txText} dBm\\`\\n`;\n    });\n    if (hostMsg) {\n      if (Object.keys(enlacesPorHost).length > 1) enlaceMsg += `Equipamento: \\`${host}\\`\\n`;\n      enlaceMsg += hostMsg;\n      hasEnlace = true;\n    }\n  }\n\n  if (hasEnlace) msg += enlaceMsg + '\\n';\n}\n\nconst chartOnlyCommands = new Set([\n  'consumo_atual',\n  'consumo_ontem',\n  'saude_atual',\n  'saude_ontem',\n]);\nconst isChartOnly = chartOnlyCommands.has(conf.command);\n\n// /consumo atual|ontem: sem bloco de texto (nem cabeçalho)\nlet text_to_send = '';\nif (!isChartOnly) {\n  if (msg.length === initialMsgLength && charts.length === 0) return [];\n  text_to_send = msg.trim();\n} else if (charts.length === 0) {\n  // sem gráfico útil: silêncio\n  return [];\n}\n\nreturn [{\n  json: {\n    text_to_send,\n    remoteJid: conf.remoteJid,\n    command: conf.command,\n    charts,\n    send_text: Boolean(text_to_send),\n  },\n}];"
       },
       "id": "format-response",
       "name": "Format Response",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1520,
-        80
+        2640,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Só encaminha para sendText quando há mensagem operacional de verdade\nreturn $input.all()\n  .filter((item) => String(item.json?.text_to_send || '').trim().length > 0)\n  .map((item) => ({ json: item.json }));"
+      },
+      "id": "only-text-response",
+      "name": "Only Text Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2920,
+        -260
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ ($env[\"EVOLUTION_API_URL\"] || 'http://evolution-api:8080').replace(/\\/$/, '') + '/message/sendText/' + $('Parse Incoming Command').first().json.instance }}",
+        "url": "={{ ($env[\"EVOLUTION_API_URL\"] || 'http://evolution-api:8080').replace(/\\/$/, '') + '/message/sendText/' + $('Runtime Command Context').first().json.instance }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "apikey",
-              "value": "={{ $('Parse Incoming Command').first().json.evo_apikey || $env[\"EVOLUTION_API_KEY\"] }}"
+              "value": "={{ $('Runtime Command Context').first().json.evo_apikey || $env[\"EVOLUTION_API_KEY\"] }}"
             },
             {
               "name": "Content-Type",
@@ -340,7 +764,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  number: $json.remoteJid,\n  text: $json.text_to_send,\n  delay: 0,\n  quoted: $('Parse Incoming Command').first().json.messageKey\n    ? {\n        key: $('Parse Incoming Command').first().json.messageKey,\n        message: $('Parse Incoming Command').first().json.messagePayload || undefined\n      }\n    : undefined,\n  linkPreview: false\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  number: $json.remoteJid,\n  text: $json.text_to_send,\n  delay: 0,\n  quoted: $('Runtime Command Context').first().json.messageKey\n    ? {\n        key: $('Runtime Command Context').first().json.messageKey,\n        message: $('Runtime Command Context').first().json.messagePayload || undefined\n      }\n    : undefined,\n  linkPreview: false\n}) }}",
         "options": {}
       },
       "id": "send-whatsapp",
@@ -348,8 +772,127 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
       "position": [
-        1760,
-        80
+        3200,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const conf = $input.first().json || {};\nconst parsed = $('Runtime Command Context').first().json || {};\nconst charts = Array.isArray(conf.charts) ? conf.charts : [];\nconst chartCommands = new Set([\n  'consumo',\n  'consumo_atual',\n  'consumo_ontem',\n  'saude_atual',\n  'saude_ontem',\n]);\n\nif (!chartCommands.has(conf.command) || charts.length === 0) return [];\n\nreturn [{\n  json: {\n    remoteJid: conf.remoteJid || parsed.remoteJid,\n    instance: parsed.instance || '',\n    evo_apikey: parsed.evo_apikey || '',\n    charts,\n  },\n}];"
+      },
+      "id": "prepare-consumo-charts",
+      "name": "Prepare Consumo Charts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2920,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const context = $input.first().json || {};\nconst charts = Array.isArray(context.charts) ? context.charts : [];\nif (charts.length === 0) return [];\n\nconst fs = require('fs');\n\nfunction readKeyValueFile(path) {\n  try {\n    const config = {};\n    const raw = fs.readFileSync(path, 'utf8');\n    for (const line of raw.split(/\\r?\\n/)) {\n      const trimmed = line.trim();\n      if (!trimmed || trimmed.startsWith('#')) continue;\n      const eq = trimmed.indexOf('=');\n      if (eq <= 0) continue;\n      config[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);\n    }\n    return config;\n  } catch {\n    return {};\n  }\n}\n\nconst env = typeof process !== 'undefined' && process.env ? process.env : {};\nconst secretPaths = [\n  '/run/secrets/n8n_zabbix_web',\n  '/run/secrets/zabbix_web',\n];\nlet fileConfig = {};\nfor (const path of secretPaths) {\n  fileConfig = readKeyValueFile(path);\n  if (Object.keys(fileConfig).length > 0) break;\n}\n\nconst webBase = String(\n  fileConfig.ZABBIX_WEB_URL ||\n  env.ZABBIX_WEB_URL ||\n  env.ZABBIX_URL ||\n  'http://zabbix-frontend:8080',\n)\n  .replace(/\\/api_jsonrpc\\.php$/i, '')\n  .replace(/\\/$/, '');\n\nconst apiUrl = String(\n  fileConfig.ZABBIX_URL ||\n  env.ZABBIX_URL ||\n  `${webBase}/api_jsonrpc.php`,\n);\n\nconst username = String(fileConfig.ZABBIX_USERNAME || env.ZABBIX_USERNAME || '');\nconst password = String(fileConfig.ZABBIX_PASSWORD || env.ZABBIX_PASSWORD || '');\nconst apiToken = String(fileConfig.ZABBIX_API_TOKEN || env.ZABBIX_API_TOKEN || '');\n\nif (!username || !password) {\n  return [{\n    json: {\n      skip: true,\n      reason: 'missing_zabbix_web_credentials',\n      hint: 'Defina ZABBIX_USERNAME e ZABBIX_PASSWORD (env ou /run/secrets/n8n_zabbix_web)',\n    },\n  }];\n}\n\nfunction parseSetCookie(headers) {\n  if (!headers) return {};\n  const raw = headers['set-cookie'] || headers['Set-Cookie'] || [];\n  const list = Array.isArray(raw) ? raw : [raw];\n  const jar = {};\n  for (const line of list) {\n    if (!line) continue;\n    const part = String(line).split(';')[0];\n    const eq = part.indexOf('=');\n    if (eq > 0) jar[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();\n  }\n  return jar;\n}\n\nfunction cookieHeader(jar) {\n  return Object.entries(jar)\n    .filter(([, v]) => v !== undefined && v !== null && v !== '')\n    .map(([k, v]) => `${k}=${v}`)\n    .join('; ');\n}\n\nfunction mergeJar(jar, headers) {\n  return { ...jar, ...parseSetCookie(headers) };\n}\n\nfunction toBuffer(body) {\n  if (body === undefined || body === null) return Buffer.alloc(0);\n  if (Buffer.isBuffer(body)) return body;\n  if (body instanceof ArrayBuffer) return Buffer.from(body);\n  if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);\n  if (typeof body === 'string') return Buffer.from(body, 'binary');\n  if (body && typeof body === 'object') {\n    if (body.type === 'Buffer' && Array.isArray(body.data)) return Buffer.from(body.data);\n    if (Array.isArray(body.data)) return Buffer.from(body.data);\n    if (Array.isArray(body.body)) return Buffer.from(body.body);\n    const keys = Object.keys(body);\n    if (keys.length > 0 && keys.every((key) => /^\\d+$/.test(key))) {\n      return Buffer.from(keys.sort((a, b) => Number(a) - Number(b)).map((key) => body[key]));\n    }\n    if (body.body !== undefined) return toBuffer(body.body);\n    if (body.data !== undefined) return toBuffer(body.data);\n  }\n  return Buffer.from(String(body), 'binary');\n}\n\nfunction isPng(buf) {\n  return (\n    Buffer.isBuffer(buf) &&\n    buf.length >= 8 &&\n    buf[0] === 0x89 &&\n    buf[1] === 0x50 &&\n    buf[2] === 0x4e &&\n    buf[3] === 0x47\n  );\n}\n\nfunction resolveUrl(base, location) {\n  if (!location) return null;\n  try {\n    return new URL(location, base.endsWith('/') ? base : `${base}/`).toString();\n  } catch {\n    return null;\n  }\n}\n\nfunction buildQuery(params) {\n  const parts = [];\n  for (const [key, value] of Object.entries(params)) {\n    if (value === undefined || value === null || value === '') continue;\n    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);\n  }\n  return parts.join('&');\n}\n\nlet jar = {};\n\nasync function requestFollow(opts) {\n  let method = opts.method || 'GET';\n  let url = opts.url;\n  let body = opts.body;\n  let headers = { ...(opts.headers || {}) };\n  const encoding = opts.encoding === undefined ? 'utf8' : opts.encoding;\n\n  for (let hop = 0; hop < 8; hop += 1) {\n    headers.Cookie = cookieHeader(jar);\n    const res = await this.helpers.httpRequest({\n      method,\n      url,\n      headers,\n      body,\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      encoding,\n      maxRedirects: 0,\n    });\n\n    jar = mergeJar(jar, res.headers || {});\n    const status = Number(res.statusCode || res.status || 0);\n    if ([301, 302, 303, 307, 308].includes(status)) {\n      const next = resolveUrl(url, res.headers?.location || res.headers?.Location);\n      if (!next) return res;\n      url = next;\n      if (status === 303 || status === 302 || status === 301) {\n        method = 'GET';\n        body = undefined;\n        headers = { Accept: headers.Accept || '*/*' };\n      }\n      continue;\n    }\n    return res;\n  }\n\n  throw new Error(`Redirect loop ao acessar ${opts.url}`);\n}\n\n// 1) GET pagina de login (cookies iniciais + CSRF se existir)\nconst loginPage = await requestFollow.call(this, {\n  method: 'GET',\n  url: `${webBase}/index.php`,\n  headers: { Accept: 'text/html,application/xhtml+xml' },\n  encoding: 'utf8',\n});\n\nconst loginHtml = typeof loginPage.body === 'string'\n  ? loginPage.body\n  : toBuffer(loginPage.body).toString('utf8');\n\nconst csrf =\n  loginHtml.match(/name=[\"']_csrf_token[\"']\\s+value=[\"']([^\"']+)[\"']/i)?.[1] ||\n  loginHtml.match(/value=[\"']([^\"']+)[\"']\\s+name=[\"']_csrf_token[\"']/i)?.[1] ||\n  null;\n\nconst formFields = [\n  ['name', username],\n  ['password', password],\n  ['autologin', '1'],\n  ['enter', 'Sign in'],\n];\nif (csrf) formFields.push(['_csrf_token', csrf]);\nconst formBody = formFields\n  .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)\n  .join('&');\n\n// 2) POST login web\nconst loginRes = await requestFollow.call(this, {\n  method: 'POST',\n  url: `${webBase}/index.php`,\n  headers: {\n    'Content-Type': 'application/x-www-form-urlencoded',\n    Accept: 'text/html,application/xhtml+xml',\n    Origin: webBase,\n    Referer: `${webBase}/index.php`,\n  },\n  body: formBody,\n  encoding: 'utf8',\n});\n\nconst hasSession = Boolean(jar.zbx_session || jar.zbx_sessionid);\nif (!hasSession) {\n  const loginBody = typeof loginRes.body === 'string'\n    ? loginRes.body\n    : toBuffer(loginRes.body).toString('utf8');\n  const stillLogin =\n    /name=[\"']password[\"']/i.test(loginBody) ||\n    /id=[\"']password[\"']/i.test(loginBody) ||\n    /Sign in/i.test(loginBody);\n  return [{\n    json: {\n      skip: true,\n      reason: 'zabbix_web_login_failed',\n      statusCode: Number(loginRes.statusCode || loginRes.status || 0),\n      stillLoginPage: stillLogin,\n      webBase,\n      cookieKeys: Object.keys(jar),\n    },\n  }];\n}\n\n// 3) API auth para resolver graphid do \"Network traffic\"\nlet apiAuth = apiToken || null;\nlet apiAuthMode = apiToken ? 'token' : null;\n\nasync function zabbixApi(method, params, id = 1) {\n  const payload = {\n    jsonrpc: '2.0',\n    method,\n    params,\n    id,\n  };\n  const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };\n  if (apiAuthMode === 'token') {\n    headers.Authorization = `Bearer ${apiAuth}`;\n  } else if (apiAuthMode === 'session' && apiAuth) {\n    payload.auth = apiAuth;\n  }\n\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: apiUrl,\n    headers,\n    body: JSON.stringify(payload),\n    returnFullResponse: true,\n    ignoreHttpStatusErrors: true,\n    encoding: 'utf8',\n  });\n\n  let parsed = res.body;\n  if (typeof parsed === 'string') {\n    try {\n      parsed = JSON.parse(parsed);\n    } catch {\n      parsed = { error: { data: String(res.body).slice(0, 200) } };\n    }\n  }\n  return parsed;\n}\n\nif (!apiAuth) {\n  try {\n    const loginApi = await zabbixApi.call(this, 'user.login', { username, password }, 90);\n    if (loginApi?.result) {\n      apiAuth = loginApi.result;\n      apiAuthMode = 'session';\n    }\n  } catch {\n    // segue sem graphid; usa fallback chart.php multi-item\n  }\n}\n\nconst KIND_GRAPH_PATTERNS = {\n  traffic: [\n    /network\\s*traffic/i,\n    /interface\\s*traffic/i,\n    /bits\\s*(received|sent)/i,\n    /tráfego|trafego/i,\n  ],\n  cpu: [/cpu\\s*utilization/i],\n  memory: [/memory\\s*utilization/i],\n  temp: [/temperature|temperatura|\\btemp\\b/i],\n};\n\n// Graphs multi-item do template costumam misturar errors/packets com bits.\nconst KIND_GRAPH_EXCLUDE = {\n  traffic: [/\\berrors?\\b|\\bpackets?\\b|\\bdiscards?\\b|\\bdrops?\\b|\\bcrc\\b|\\bframe\\b/i],\n};\n\nconst graphIdByItem = {};\nasync function resolveGraphId(itemid, kind) {\n  const patterns = KIND_GRAPH_PATTERNS[kind] || KIND_GRAPH_PATTERNS.traffic;\n  const excludePatterns = KIND_GRAPH_EXCLUDE[kind] || [];\n  const cacheKey = `${kind || 'traffic'}:${String(itemid)}`;\n  if (Object.prototype.hasOwnProperty.call(graphIdByItem, cacheKey)) return graphIdByItem[cacheKey];\n  graphIdByItem[cacheKey] = null;\n  if (!apiAuth || !itemid) return null;\n\n  try {\n    const resp = await zabbixApi.call(this, 'graph.get', {\n      output: ['graphid', 'name'],\n      itemids: [String(itemid)],\n      sortfield: 'name',\n      limit: 50,\n    }, 91);\n\n    const graphs = Array.isArray(resp?.result) ? resp.result : [];\n    if (graphs.length === 0) return null;\n\n    const candidates = graphs.filter((g) => {\n      const name = String(g.name || '');\n      return !excludePatterns.some((pattern) => pattern.test(name));\n    });\n    if (candidates.length === 0) return null;\n\n    let preferred = null;\n    for (const pattern of patterns) {\n      preferred = candidates.find((g) => pattern.test(String(g.name || '')));\n      if (preferred) break;\n    }\n    // Traffic: sem match de bits/tráfego → null (caller usa chart.php com itemids in/out).\n    // Memory/temp/cpu: fallback ao primeiro candidato limpo.\n    if (!preferred && kind !== 'traffic') preferred = candidates[0];\n\n    graphIdByItem[cacheKey] = preferred?.graphid ? String(preferred.graphid) : null;\n    return graphIdByItem[cacheKey];\n  } catch {\n    return null;\n  }\n}\n\n// 4) Baixa cada PNG na ordem do array charts (consumo por operadora; saude por host/métrica)\nconst out = [];\nconst errors = [];\nconst chartWidth = 1200;\nconst chartHeight = 320;\n// Espaçamento entre envios no WhatsApp para não embaralhar a ordem de entrega\nconst sendDelayStepMs = 2000;\n\nconst kindOrder = { cpu: 0, memory: 1, temp: 2, traffic: 3 };\n\nconst orderedCharts = [...charts].sort((a, b) => {\n  const sa = Number.isFinite(Number(a.sequence)) ? Number(a.sequence) : 0;\n  const sb = Number.isFinite(Number(b.sequence)) ? Number(b.sequence) : 0;\n  if (sa !== sb) return sa - sb;\n  const peerCmp = String(a.peer || '').localeCompare(String(b.peer || ''), 'pt-BR', { sensitivity: 'base' });\n  if (peerCmp !== 0) return peerCmp;\n  const ka = kindOrder[a.kind] ?? 9;\n  const kb = kindOrder[b.kind] ?? 9;\n  if (ka !== kb) return ka - kb;\n  const wa = a.window === 'yesterday' || a.from === 'now-30h' ? 1 : 0;\n  const wb = b.window === 'yesterday' || b.from === 'now-30h' ? 1 : 0;\n  return wa - wb;\n});\n\nfor (const chart of orderedCharts) {\n  const itemids = Array.isArray(chart.itemids) && chart.itemids.length > 0\n    ? chart.itemids.map(String)\n    : [String(chart.itemid)].filter(Boolean);\n  const primaryItemId = itemids[0] || String(chart.itemid || '');\n  const from = chart.from || 'now-6h';\n  const to = chart.to || 'now';\n  const kind = chart.kind || 'traffic';\n  // CPU multi-core e traffic: chart.php com itemids (bits in/out apenas). Memory/temp: preferir graphid.\n  const forceChartPhp = chart.preferChartPhp === true\n    || (kind === 'cpu' && itemids.length > 1)\n    || kind === 'traffic';\n\n  try {\n    const graphid = (!forceChartPhp && primaryItemId)\n      ? await resolveGraphId.call(this, primaryItemId, kind)\n      : null;\n\n    let chartUrl;\n    let mode;\n    if (graphid) {\n      // chart2.php = grafico custom/prototype (ex.: Network traffic, Memory utilization)\n      mode = 'chart2';\n      chartUrl =\n        `${webBase}/chart2.php?` +\n        buildQuery({\n          graphid,\n          from,\n          to,\n          width: chartWidth,\n          height: chartHeight,\n          legend: 1,\n          profileIdx: 'web.charts.filter',\n          profileIdx2: graphid,\n        });\n    } else {\n      // Fallback / multi-item: chart.php com itemids\n      mode = 'chart';\n      const params = {\n        from,\n        to,\n        width: chartWidth,\n        height: chartHeight,\n        legend: 1,\n        profileIdx: 'web.item.graph.filter',\n        profileIdx2: itemids.join('_') || primaryItemId,\n      };\n      const itemQuery = itemids\n        .map((id, index) => `itemids[${index}]=${encodeURIComponent(id)}`)\n        .join('&');\n      chartUrl = `${webBase}/chart.php?${itemQuery}&${buildQuery(params)}`;\n    }\n\n    const imgRes = await requestFollow.call(this, {\n      method: 'GET',\n      url: chartUrl,\n      headers: {\n        Accept: 'image/png,image/*;q=0.8,*/*;q=0.5',\n        Referer: `${webBase}/`,\n      },\n      encoding: 'arraybuffer',\n    });\n\n    const buf = toBuffer(imgRes.body);\n    if (!isPng(buf)) {\n      const head = buf.slice(0, 64).toString('utf8');\n      errors.push({\n        peer: chart.peer,\n        from,\n        to,\n        itemid: primaryItemId,\n        itemids,\n        graphid,\n        mode,\n        sequence: chart.sequence,\n        statusCode: Number(imgRes.statusCode || imgRes.status || 0),\n        reason: 'not_png',\n        head: head.slice(0, 80),\n        bytes: buf.length,\n        chartUrl,\n      });\n      continue;\n    }\n\n    out.push({\n      json: {\n        remoteJid: context.remoteJid,\n        instance: context.instance,\n        evo_apikey: context.evo_apikey,\n        caption: chart.caption,\n        fileName: chart.fileName || `${kind || 'chart'}.png`,\n        mediatype: 'image',\n        mimetype: 'image/png',\n        media: buf.toString('base64'),\n        peer: chart.peer,\n        kind,\n        window: chart.window || (from === 'now-30h' ? 'yesterday' : 'current'),\n        sequence: Number.isFinite(Number(chart.sequence)) ? Number(chart.sequence) : out.length,\n        from,\n        to,\n        itemid: primaryItemId,\n        itemids,\n        graphid: graphid || '',\n        mode,\n      },\n    });\n  } catch (err) {\n    errors.push({\n      peer: chart.peer,\n      kind,\n      itemid: primaryItemId,\n      itemids,\n      from,\n      to,\n      sequence: chart.sequence,\n      reason: 'request_error',\n      message: err?.message || String(err),\n    });\n  }\n}\n\nif (out.length === 0) {\n  return [{\n    json: {\n      skip: true,\n      reason: 'no_chart_png_downloaded',\n      webBase,\n      apiUrl,\n      apiAuthMode,\n      cookieKeys: Object.keys(jar),\n      errors,\n    },\n  }];\n}\n\n// Garante ordem final de envio: por sequence, depois peer, depois atual antes de ontem\nout.sort((a, b) => {\n  const sa = Number(a.json.sequence);\n  const sb = Number(b.json.sequence);\n  if (sa !== sb) return sa - sb;\n  const peerCmp = String(a.json.peer || '').localeCompare(String(b.json.peer || ''), 'pt-BR', { sensitivity: 'base' });\n  if (peerCmp !== 0) return peerCmp;\n  const wa = a.json.window === 'yesterday' ? 1 : 0;\n  const wb = b.json.window === 'yesterday' ? 1 : 0;\n  return wa - wb;\n});\n\nout.forEach((item, index) => {\n  item.json.sequence = index;\n  // delay progressivo no Evolution: 0ms, 2s, 4s... evita chegar fora de ordem no WhatsApp\n  item.json.sendDelay = index * sendDelayStepMs;\n});\n\nreturn out;"
+      },
+      "id": "download-consumo-charts",
+      "name": "Download Consumo Charts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-media-base64",
+              "leftValue": "={{ $json.media }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "is-image-mediatype",
+              "leftValue": "={{ $json.mediatype }}",
+              "rightValue": "image",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "only-valid-chart-media",
+      "name": "Only Valid Chart Media",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst failure = items.find((item) => item.json?.skip || item.json?.reason === 'no_chart_png_downloaded');\nif (failure) {\n  const reason = failure.json?.reason || 'chart_download_failed';\n  throw new Error(`Falha ao gerar gráfico: ${reason}`);\n}\nreturn items;"
+      },
+      "id": "require-valid-chart-downloads",
+      "name": "Require Valid Chart Downloads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env[\"EVOLUTION_API_URL\"] || 'http://evolution-api:8080').replace(/\\/$/, '') + '/message/sendMedia/' + $json.instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.evo_apikey || $env[\"EVOLUTION_API_KEY\"] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  number: $json.remoteJid,\n  mediatype: $json.mediatype || 'image',\n  mimetype: $json.mimetype || 'image/png',\n  caption: $json.caption || '',\n  fileName: $json.fileName || 'consumo.png',\n  media: $json.media,\n  delay: Number($json.sendDelay || 0)\n}) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "id": "send-chart-whatsapp",
+      "name": "Send Chart to WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        3760,
+        100
       ]
     }
   ],
@@ -370,7 +913,114 @@
       "main": [
         [
           {
+            "node": "Build Queue Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Queue Payload": {
+      "main": [
+        [
+          {
+            "node": "Enqueue Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enqueue Command": {
+      "main": [
+        [
+          {
+            "node": "Queue Full?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Full?": {
+      "main": [
+        [
+          {
+            "node": "Format Queue Full",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Format Queue Full": {
+      "main": [
+        [
+          {
+            "node": "Send Queue Full to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Worker Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Queue Worker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Queue Worker": {
+      "main": [
+        [
+          {
+            "node": "Runtime Command Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runtime Command Context": {
+      "main": [
+        [
+          {
             "node": "Ensure Cache Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Help Command?": {
+      "main": [
+        [
+          {
+            "node": "Format Help",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Command Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Help": {
+      "main": [
+        [
+          {
+            "node": "Send Help to WhatsApp",
             "type": "main",
             "index": 0
           }
@@ -430,7 +1080,25 @@
       "main": [
         [
           {
-            "node": "Build Zabbix Items Query",
+            "node": "Cache Schema Current?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cache Schema Current?": {
+      "main": [
+        [
+          {
+            "node": "Resolve Available Commands",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Execute Discovery Sync",
             "type": "main",
             "index": 0
           }
@@ -463,7 +1131,47 @@
       "main": [
         [
           {
+            "node": "Resolve Available Commands",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Available Commands": {
+      "main": [
+        [
+          {
+            "node": "Is Help Command?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Command Available?": {
+      "main": [
+        [
+          {
             "node": "Build Zabbix Items Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Unavailable Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Unavailable Command": {
+      "main": [
+        [
+          {
+            "node": "Send Help to WhatsApp",
             "type": "main",
             "index": 0
           }
@@ -518,11 +1226,72 @@
       "main": [
         [
           {
+            "node": "Only Text Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Consumo Charts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only Text Response": {
+      "main": [
+        [
+          {
             "node": "Send to WhatsApp",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Prepare Consumo Charts": {
+      "main": [
+        [
+          {
+            "node": "Download Consumo Charts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Consumo Charts": {
+      "main": [
+        [
+          {
+            "node": "Require Valid Chart Downloads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require Valid Chart Downloads": {
+      "main": [
+        [
+          {
+            "node": "Only Valid Chart Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only Valid Chart Media": {
+      "main": [
+        [
+          {
+            "node": "Send Chart to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     }
   },
@@ -530,7 +1299,7 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "versionId": "zerotouch-runtime-v1",
+  "versionId": "zerotouch-runtime-consumo-graph-v6",
   "meta": {
     "templateCredsSetupCompleted": true
   },

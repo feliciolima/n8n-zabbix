@@ -1,4 +1,23 @@
+# dependencies / build
 node_modules/
-.env
-*.log
 dist/
+*.log
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# local AI / BMAD tooling
+.agent/
+.agents/
+.opencode/
+_bmad/
+_bmad-output/
+.claude/
+.grok/
+
+# OS / editor
+.DS_Store
+*.swp
+*~

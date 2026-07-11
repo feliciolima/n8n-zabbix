@@ -1,0 +1,38 @@
+services:
+  zerotouch-redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    restart: unless-stopped
+    volumes:
+      - zerotouch-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  queue-coordinator:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      zerotouch-redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@zerotouch-redis:6379
+      QUEUE_COORDINATOR_TOKEN: ${QUEUE_COORDINATOR_TOKEN}
+      N8N_QUEUE_WORKER_URL: http://n8n-webhook:5678/webhook/zabbix-whatsapp-zerotouch-queue-worker
+      QUEUE_MAX_PER_GROUP: 20
+      QUEUE_MAX_WAIT_MS: 600000
+      QUEUE_MAX_ATTEMPTS: 3
+      QUEUE_RETRY_DELAYS_MS: 5000,15000
+      QUEUE_MAX_PARALLEL_GROUPS: 10
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  zerotouch-redis-data:
